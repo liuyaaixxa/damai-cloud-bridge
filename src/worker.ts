@@ -1,0 +1,1570 @@
+import { createHash, randomUUID } from 'node:crypto'
+import type { OrcaWorkerApi } from 'orca/worker'
+import { expectedApprovalUrl, validateApprovalJump, validatePairingJump, urlContainsToken } from './approval-url'
+import { uploadTaskArtifact } from './artifacts'
+import { assembleStore, assemblyView, clearKnowledgeSecret, resetAssembly, searchKnowledge } from './bootstrap'
+import {
+  decideToolBefore,
+  hasRealWritePath,
+  HIGH_RISK_OFFLINE_PROMPT,
+  HIGH_RISK_ONLINE_PROMPT,
+  verifyApprovalDecidedDryRun
+} from './capabilities'
+import {
+  bootstrapStore,
+  cloudTransportSupportsBootstrap,
+  cloudTransportSupportsBridge,
+  cloudTransportSupportsBridgeV2,
+  devicePoll,
+  deviceStart,
+  postBridge,
+  postBridgeV2
+} from './cloud-client'
+import { DEFAULT_CLOUD_URL } from './cloud-origin'
+import {
+  buildAccountLabel,
+  cloudWsUrl,
+  deriveSessionIdentity,
+  makeProfileId,
+  mostRecentAccount,
+  normalizeCloudOrigin,
+  parseLegacySessionIdentity,
+  parseProfileSessions,
+  parseSavedAccounts,
+  publicAccounts,
+  upsertAccount,
+  type ProfileSessionIdentity,
+  type SavedAccount
+} from './profiles'
+import { claimAndWake, pendingReviewLabel, resetClaimDispatch, restoreManagedFromPending } from './dispatch'
+import { requireHostApi } from './host-api'
+import { hostCapabilityGaps } from './host-gaps'
+import { disableManagedEntry, isManagedSession, managedBindingFor, type SessionRef } from './managed-sessions'
+import {
+  assertWritableEpoch,
+  canClaimTask,
+  clearPending,
+  consumeOnce,
+  currentDryRunConfirmLabel,
+  heldTask,
+  markAwaitingApproval,
+  markDryRunConfirmed,
+  resetPending,
+  restorePending,
+  verifyAndStageDecision
+} from './pending'
+import { PLUGIN_VERSION } from './plugin-identity'
+import type { SidebarStatus } from './protocol'
+import { redactSecrets } from './redact'
+import {
+  parseApprovalRecoveryAckRes,
+  parseApprovalRes,
+  parseBootstrapRes,
+  parseDryRunConfirmEvidence,
+  parseEmptyInput,
+  parseRegisterPending,
+  parseRegisterPoll,
+  parseReviewOpenInput,
+  parseStoreSelectInput,
+  parseSyncConnectInput
+} from './schema'
+import {
+  applyBootstrap,
+  applyReviewTargetHeader,
+  applyServerFrame,
+  beginAddPairing,
+  beginPairing,
+  adoptAccountIdentity,
+  clearPairing,
+  beginReconnect,
+  clearInvalidCredentials,
+  completeRegistration,
+  connectCloud,
+  currentNodeId,
+  currentStoreId,
+  disconnectCloud,
+  finishReconnect,
+  markReconnected,
+  markSyncGap,
+  pairingDeviceCode,
+  pairingUserCode,
+  isIdentityVerified,
+  markIdentityVerified,
+  readStoredNodeId,
+  readStoredNodeToken,
+  rejectIdempotentReplay,
+  restoreStoredRegistration,
+  rememberDisplayedReviewTarget,
+  requireConnected,
+  resetSession,
+  reusableConfigVersion,
+  revokeCleanup,
+  selectStore,
+  sessionSnapshotSeq,
+  sessionView,
+  sessionWsUrl,
+  verifyReviewTarget,
+  type SessionSecrets
+} from './session'
+import type { BridgeWsCloseInfo } from './ws-client'
+import { assertCanonicalUuid } from './uuid'
+import { connectBridgeWs, type BridgeWsHandle } from './ws-client'
+
+function fail(message: string, code = 'action_failed'): never {
+  throw Object.assign(new Error(message), { code })
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function secretsApi(orca: OrcaWorkerApi): SessionSecrets {
+  return {
+    async set(key, value) {
+      await orca.host.call('secrets.set', { key, value })
+    },
+    async delete(key) {
+      await orca.host.call('secrets.delete', { key })
+    },
+    async get(key) {
+      const result = await orca.host.call('secrets.get', { key })
+      return result.value
+    }
+  }
+}
+
+async function requireSecretProtection(orca: OrcaWorkerApi): Promise<void> {
+  const protection = await orca.host.call('secrets.protection')
+  if (protection.status === 'unavailable') {
+    fail('当前系统无法保护密钥，已停止继续。', 'unavailable')
+  }
+}
+
+type CloudConfig = { cloudUrl: string; cloudPort: string; pilotStoreSlug: string }
+
+async function readOptionalSetting(orca: OrcaWorkerApi, key: string): Promise<string> {
+  try {
+    const raw = await orca.settings.get(key)
+    if (typeof raw === 'string') return raw.trim()
+    if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw)
+    return ''
+  } catch {
+    return ''
+  }
+}
+
+async function readCloudSettings(orca: OrcaWorkerApi): Promise<CloudConfig> {
+  let raw: unknown = null
+  try {
+    raw = await orca.settings.get('cloudUrl')
+  } catch {
+    raw = null
+  }
+  const text = typeof raw === 'string' ? raw.trim() : ''
+  return {
+    cloudUrl: text === '' ? DEFAULT_CLOUD_URL : text,
+    cloudPort: await readOptionalSetting(orca, 'cloudPort'),
+    pilotStoreSlug: await readOptionalSetting(orca, 'pilotStoreSlug')
+  }
+}
+
+type LoginStartInput = { cloudUrl?: string; addAccount?: boolean }
+
+function parseLoginStartInput(input: unknown): LoginStartInput {
+  if (input === undefined || input === null) return {}
+  if (typeof input !== 'object' || Array.isArray(input)) fail('登录参数无效', 'invalid_params')
+  const record = input as Record<string, unknown>
+  for (const key of Object.keys(record)) {
+    if (key !== 'cloudUrl' && key !== 'addAccount') fail('登录参数包含未知字段', 'invalid_params')
+  }
+  const result: LoginStartInput = {}
+  if (record.cloudUrl !== undefined) {
+    if (typeof record.cloudUrl !== 'string') fail('目标云端地址无效', 'invalid_params')
+    const text = record.cloudUrl.trim()
+    if (text === '' || text.length > 300) fail('目标云端地址无效', 'invalid_params')
+    result.cloudUrl = text
+  }
+  if (record.addAccount !== undefined) {
+    if (typeof record.addAccount !== 'boolean') fail('登录参数无效', 'invalid_params')
+    result.addAccount = record.addAccount
+  }
+  return result
+}
+
+function parseProfileIdInput(input: unknown, label: string): string {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    fail(`${label}参数无效`, 'invalid_params')
+  }
+  const record = input as Record<string, unknown>
+  for (const key of Object.keys(record)) {
+    if (key !== 'profileId') fail(`${label}参数包含未知字段`, 'invalid_params')
+  }
+  if (typeof record.profileId !== 'string' || record.profileId.trim() === '' || record.profileId.length > 260) {
+    fail(`${label}参数无效`, 'invalid_params')
+  }
+  return record.profileId.trim()
+}
+
+
+function formatSyncLabel(lastSyncAt: number | string | null): string {
+  if (!lastSyncAt) return ''
+  const stamp = new Date(lastSyncAt)
+  if (Number.isNaN(stamp.getTime())) return ''
+  const hh = String(stamp.getHours()).padStart(2, '0')
+  const mm = String(stamp.getMinutes()).padStart(2, '0')
+  return `${hh}:${mm} 完成同步`
+}
+
+function assertWsUrl(cloudOrigin: string, wsUrl: string): void {
+  let parsed: URL
+  try {
+    parsed = new URL(wsUrl)
+  } catch {
+    fail('wsUrl is not a URL', 'invalid_params')
+  }
+  const expectedProtocol = cloudOrigin.startsWith('https:') ? 'wss:' : 'ws:'
+  const cloud = new URL(cloudOrigin)
+  if (parsed.protocol !== expectedProtocol) fail('wsUrl protocol is invalid', 'invalid_params')
+  if (parsed.host !== cloud.host) fail('wsUrl host must match the trusted cloud origin', 'invalid_params')
+  if (parsed.pathname !== '/api/bridge/ws') fail('wsUrl path must be /api/bridge/ws', 'invalid_params')
+  if (parsed.search || parsed.hash || parsed.username || parsed.password) {
+    fail('wsUrl must not include credentials, query, or fragment', 'invalid_params')
+  }
+}
+
+let shutdownWorker: (() => void) | null = null
+let settingsWatch: { dispose: () => void } | null = null
+
+export function deactivate(): void {
+  settingsWatch?.dispose()
+  settingsWatch = null
+  clearPairing()
+  shutdownWorker?.()
+  shutdownWorker = null
+}
+
+function sha256Hex(input: string): string {
+  return createHash('sha256').update(input).digest('hex')
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null) return 'null'
+  const kind = typeof value
+  if (kind === 'boolean') return value ? 'true' : 'false'
+  if (kind === 'number') return JSON.stringify(value)
+  if (kind === 'string') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`
+  if (kind === 'object') {
+    const record = value as Record<string, unknown>
+    const keys = Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort()
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`
+  }
+  throw new TypeError('canonical_json_unsupported')
+}
+
+export default async function activate(orca: OrcaWorkerApi): Promise<void> {
+  requireHostApi(orca.api)
+  await requireSecretProtection(orca)
+  resetSession()
+  resetAssembly()
+  resetPending()
+  resetClaimDispatch()
+  disableManagedEntry()
+
+  const secrets = secretsApi(orca)
+  const pauseKey = 'bridgePausedNode'
+  const SAVED_ACCOUNTS_KEY = 'savedAccounts'
+  const ACTIVE_PROFILE_KEY = 'activeProfileId'
+  const PROFILE_SESSIONS_KEY = 'profileSessions'
+  let savedAccounts: SavedAccount[] = []
+  let activeProfileId = ''
+  let profileSessions: Record<string, ProfileSessionIdentity> = {}
+  let addingAccount = false
+  let pairingTargetOrigin = ''
+  let disposed = false
+  let sessionEpoch = 0
+  let currentCloudUrl = DEFAULT_CLOUD_URL
+  let flight: Promise<void> | null = null
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  let stableTimer: ReturnType<typeof setTimeout> | undefined
+
+  let bridgeWs: BridgeWsHandle | null = null
+  let wsGeneration = 0
+  let queuedHint = 0
+  let snapshotHeld = false
+  let bootstrapClass: string | null = null
+  let bootstrapStoreId = ''
+  let retryCount = 0
+  let sidebarRefresh: Promise<void> | null = null
+  let approvalSnapshotNeeded = false
+  const approvalInflight = new Set<string>()
+
+  function findAccount(profileId: string): SavedAccount | undefined {
+    return savedAccounts.find((account) => account.profileId === profileId)
+  }
+
+  function activeAccount(): SavedAccount | undefined {
+    return findAccount(activeProfileId)
+  }
+
+  function nextTimestamp(): number {
+    const latest = savedAccounts.reduce((max, account) => Math.max(max, account.updatedAt), 0)
+    return Math.max(Date.now(), latest + 1)
+  }
+
+  function originForAccount(account: SavedAccount): string {
+    return normalizeCloudOrigin(account.cloudUrl, account.cloudPort || undefined).origin
+  }
+
+  function ensureProfileSession(account: SavedAccount): ProfileSessionIdentity {
+    const identity = deriveSessionIdentity(account, profileSessions[account.profileId] ?? null)
+    profileSessions[account.profileId] = identity
+    return identity
+  }
+
+  async function persistProfiles(): Promise<void> {
+    await secrets.set(PROFILE_SESSIONS_KEY, JSON.stringify(profileSessions))
+    await secrets.set(SAVED_ACCOUNTS_KEY, JSON.stringify(savedAccounts))
+    if (activeProfileId) await secrets.set(ACTIVE_PROFILE_KEY, activeProfileId)
+    else await secrets.delete(ACTIVE_PROFILE_KEY)
+  }
+
+  async function writeLegacySecretsFor(account: SavedAccount): Promise<void> {
+    const identity = ensureProfileSession(account)
+    await secrets.set('nodeId', account.nodeId)
+    await secrets.set('nodeToken', account.nodeToken)
+    await secrets.set('sessionIdentity', JSON.stringify(identity))
+  }
+
+  async function clearStoredProfiles(): Promise<void> {
+    savedAccounts = []
+    activeProfileId = ''
+    profileSessions = {}
+    addingAccount = false
+    pairingTargetOrigin = ''
+    await secrets.delete(SAVED_ACCOUNTS_KEY)
+    await secrets.delete(ACTIVE_PROFILE_KEY)
+    await secrets.delete(PROFILE_SESSIONS_KEY)
+    await secrets.delete('nodeId')
+    await secrets.delete('nodeToken')
+    await secrets.delete('sessionIdentity')
+    await secrets.delete(pauseKey)
+  }
+
+  function writeProfileSession(account: SavedAccount, identity: ProfileSessionIdentity): void {
+    profileSessions[account.profileId] = identity
+  }
+
+  async function initializeProfiles(): Promise<void> {
+    savedAccounts = parseSavedAccounts(await secrets.get(SAVED_ACCOUNTS_KEY))
+    activeProfileId = (await secrets.get(ACTIVE_PROFILE_KEY)) ?? ''
+    profileSessions = parseProfileSessions(await secrets.get(PROFILE_SESSIONS_KEY))
+    const legacyNodeId = await secrets.get('nodeId')
+    const legacyNodeToken = await secrets.get('nodeToken')
+    const legacySessionRaw = await secrets.get('sessionIdentity')
+    if (savedAccounts.length === 0 && legacyNodeId && legacyNodeToken) {
+      const cfg = await readCloudSettings(orca)
+      let resolved: { origin: string; port: string }
+      try {
+        resolved = normalizeCloudOrigin(cfg.cloudUrl, cfg.cloudPort || undefined)
+      } catch {
+        resolved = normalizeCloudOrigin(DEFAULT_CLOUD_URL)
+      }
+      const legacyIdentity = parseLegacySessionIdentity(legacySessionRaw, legacyNodeId)
+      const enterpriseName = legacyIdentity?.tenantName ?? ''
+      const selectedStoreId = legacyIdentity?.selectedStoreId ?? ''
+      const storeName =
+        legacyIdentity?.allowedStores.find((store) => store.storeId === selectedStoreId)?.name ?? ''
+      const account: SavedAccount = {
+        profileId: makeProfileId(resolved.origin, legacyNodeId),
+        label: buildAccountLabel(enterpriseName || storeName, resolved.origin),
+        enterpriseName,
+        cloudUrl: resolved.origin,
+        cloudPort: resolved.port,
+        pilotStoreSlug: cfg.pilotStoreSlug,
+        nodeId: legacyNodeId,
+        nodeToken: legacyNodeToken,
+        selectedStoreId,
+        updatedAt: nextTimestamp()
+      }
+      savedAccounts = [account]
+      activeProfileId = account.profileId
+      if (legacyIdentity) profileSessions[account.profileId] = legacyIdentity
+      await writeLegacySecretsFor(account)
+      await persistProfiles()
+    } else if (savedAccounts.length > 0) {
+      if (!savedAccounts.some((account) => account.profileId === activeProfileId)) {
+        activeProfileId = mostRecentAccount(savedAccounts)?.profileId ?? ''
+      }
+      const active = activeAccount()
+      if (active) {
+        await writeLegacySecretsFor(active)
+      }
+      await persistProfiles()
+    } else if (activeProfileId) {
+      activeProfileId = ''
+      await persistProfiles()
+    }
+  }
+
+  async function restoreActiveRegistration(): Promise<boolean> {
+    const restored = await restoreStoredRegistration(secrets)
+    if (restored) return true
+    const active = activeAccount()
+    if (!active) return false
+    const identity = profileSessions[active.profileId]
+    if (!identity || !identity.wsUrl || !identity.selectedStoreId || identity.allowedStores.length === 0) return false
+    adoptAccountIdentity(identity)
+    return true
+  }
+
+  function wsUrlForActive(): string {
+    const active = activeAccount()
+    if (active) return cloudWsUrl(originForAccount(active))
+    return sessionWsUrl()
+  }
+
+  async function effectiveCloudOrigin(): Promise<string> {
+    const active = activeAccount()
+    if (active) {
+      try {
+        return originForAccount(active)
+      } catch {
+        return active.cloudUrl
+      }
+    }
+    if (pairingTargetOrigin) return pairingTargetOrigin
+    try {
+      const cfg = await readCloudSettings(orca)
+      return normalizeCloudOrigin(cfg.cloudUrl, cfg.cloudPort || undefined).origin
+    } catch {
+      return DEFAULT_CLOUD_URL
+    }
+  }
+
+  async function refreshCloudLabel(): Promise<string> {
+    const label = await effectiveCloudOrigin()
+    currentCloudUrl = label
+    return label
+  }
+
+  function statusPayload(secretsReady: boolean): SidebarStatus {
+    const view = sessionView()
+    const assembled = assemblyView()
+    const active = activeAccount()
+    const connected = view.connected
+    const staffReady = connected
+      ? view.staffReady !== '不可用'
+        ? view.staffReady
+        : (assembled?.staffLabel ?? '不可用')
+      : '不可用'
+    const skillsReady = connected
+      ? view.skillsReady !== '不可用'
+        ? view.skillsReady
+        : (assembled?.skillsLabel ?? '不可用')
+      : '不可用'
+    const knowledgeReady = connected
+      ? view.knowledgeReady !== '不可用'
+        ? view.knowledgeReady
+        : (assembled?.knowledgeLabel ?? '不可用')
+      : '不可用'
+    const lastSyncLabel = connected
+      ? formatSyncLabel(view.lastSyncAt ?? assembled?.lastSyncAt ?? null)
+      : ''
+    const addMode = addingAccount || view.addingAccount
+    const baseMessage =
+      currentDryRunConfirmLabel() ??
+      pendingReviewLabel() ??
+      (view.reconnecting
+        ? '正在重连云端'
+        : connected
+          ? view.reviewEnabled
+            ? '已连接'
+            : view.reviewGap || '已连接'
+          : view.loggedIn
+            ? '已完成配对，等待连接云端'
+            : view.pairingPending
+              ? '请在云端页面完成配对'
+              : '请先登录企业账号')
+    const message =
+      view.pairingPending && addMode
+        ? '已生成配对码，请在云端工作台核准绑定'
+        : addMode && view.loggedIn && !view.pairingPending
+          ? '输入目标云端地址，添加新账号不会影响已有账号'
+          : baseMessage
+    return {
+      loggedIn: view.loggedIn,
+      pairingPending: view.pairingPending,
+      pairingCode: view.pairingPending ? (pairingUserCode() ?? '') : '',
+      cloudUrl: currentCloudUrl,
+      defaultCloudUrl: DEFAULT_CLOUD_URL,
+      savedAccounts: publicAccounts(savedAccounts),
+      activeProfileId: active?.profileId ?? '',
+      activeProfileLabel: active?.label ?? '',
+      addingAccount: addMode,
+      pairingCloudUrl: pairingTargetOrigin,
+      enterpriseName: view.enterpriseName,
+      storeLabel: view.storeLabel,
+      stores: view.stores,
+      selectedStoreId: view.selectedStoreId,
+      connected,
+      reconnecting: view.reconnecting,
+      lastSyncLabel,
+      staffReady,
+      skillsReady,
+      knowledgeReady,
+      pendingApprovalId: view.reviewEnabled ? view.pendingApprovalId : '',
+      reviewEnabled: connected && view.reviewEnabled,
+      secretsReady,
+      message
+    }
+  }
+
+  function closeBridgeWs(): void {
+    const handle = bridgeWs
+    bridgeWs = null
+    wsGeneration += 1
+    bootstrapClass = null
+    queuedHint = 0
+    snapshotHeld = false
+    handle?.close()
+  }
+
+  function closeReason(info: BridgeWsCloseInfo): string {
+    return info.reason.trim()
+  }
+
+  function credentialsInvalid(info: BridgeWsCloseInfo): boolean {
+    const reason = closeReason(info)
+    return reason === 'unauthenticated' || reason === 'unauthorized' || reason === 'node_revoked'
+  }
+
+  function cancelRetry(): void {
+    clearTimeout(retryTimer)
+    clearTimeout(stableTimer)
+    retryTimer = undefined
+  }
+
+  function pauseRecovery(): void {
+    auto = false
+    cancelRetry()
+  }
+
+  function scheduleRecovery(): void {
+    if (!auto || disposed || retryTimer || bridgeWs || !sessionView().loggedIn) return
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined
+      if (!auto || disposed || bridgeWs || !sessionView().loggedIn) return
+      if (flight) return scheduleRecovery()
+      retryCount++
+      void connectOnce().catch(() => scheduleRecovery())
+    }, Math.min(30_000, 100 * 2 ** Math.min(9, retryCount)))
+    retryTimer.unref?.()
+  }
+
+  function connectOnce(storeId?: string): Promise<void> {
+    if (flight) {
+      if (storeId && storeId !== currentStoreId()) fail('正在同步其他店铺')
+      return flight
+    }
+    const epoch = sessionEpoch
+    flight = (async () => {
+      connectCloud(storeId)
+      try {
+        await restorePending(secrets)
+        if (!auto || disposed || epoch !== sessionEpoch) fail('连接已取消')
+        restoreManagedFromPending()
+        await connectLiveState()
+        await syncActiveAccountFromSession()
+        if (!auto || disposed || epoch !== sessionEpoch || !bridgeWs) fail('连接已关闭')
+        clearTimeout(stableTimer)
+        stableTimer = setTimeout(() => { retryCount = 0 }, 30_000)
+        stableTimer.unref?.()
+      } catch (error) {
+        if (!disposed && epoch === sessionEpoch) {
+          closeBridgeWs()
+          disconnectCloud()
+          const status = (error as { status?: number })?.status
+          if (status === 401 || status === 403) {
+            pauseRecovery()
+            await secrets.set(pauseKey, currentNodeId() ?? '')
+          }
+        }
+        throw error
+      }
+    })().finally(() => {
+      flight = null
+      if (!disposed) orca.panels.post('sidebar.changed', statusPayload(true))
+    })
+    return flight
+  }
+
+  async function nodeAuth(): Promise<{ origin: string; nodeId: string; token: string }> {
+    const active = activeAccount()
+    if (active) {
+      return { origin: originForAccount(active), nodeId: active.nodeId, token: active.nodeToken }
+    }
+    const { cloudUrl, cloudPort } = await readCloudSettings(orca)
+    const origin = normalizeCloudOrigin(cloudUrl, cloudPort || undefined).origin
+    const nodeId = await readStoredNodeId(secrets)
+    const token = await readStoredNodeToken(secrets)
+    if (!nodeId || !token) fail('云端连接凭证不完整', 'unavailable')
+    return { origin, nodeId, token }
+  }
+
+  async function syncActiveAccountFromSession(): Promise<void> {
+    const active = activeAccount()
+    if (!active) return
+    const view = sessionView()
+    const origin = originForAccount(active)
+    const nextStore = view.selectedStoreId
+    const storeName = view.stores.find((store) => store.storeId === nextStore)?.name ?? ''
+    const displayName = view.enterpriseName || storeName || active.enterpriseName || ''
+    const nextEnterprise = view.enterpriseName || active.enterpriseName
+    const nextLabel = displayName ? buildAccountLabel(displayName, origin) : active.label
+    let changed = false
+    if (nextEnterprise !== active.enterpriseName) {
+      active.enterpriseName = nextEnterprise
+      changed = true
+    }
+    if (nextLabel !== active.label) {
+      active.label = nextLabel
+      changed = true
+    }
+    if (nextStore && nextStore !== active.selectedStoreId) {
+      active.selectedStoreId = nextStore
+      changed = true
+    }
+    const existing = profileSessions[active.profileId]
+    if (existing && nextStore && existing.selectedStoreId !== nextStore) {
+      profileSessions[active.profileId] = { ...existing, selectedStoreId: nextStore }
+      changed = true
+    }
+    const identity = ensureProfileSession(active)
+    if (existing && (existing.tenantName !== identity.tenantName || existing.nodeId !== identity.nodeId)) {
+      changed = true
+    }
+    if (changed) {
+      active.updatedAt = nextTimestamp()
+      savedAccounts = upsertAccount(savedAccounts, active)
+      await persistProfiles()
+      await secrets.set('sessionIdentity', JSON.stringify(identity))
+    }
+  }
+
+  settingsWatch = orca.settings.onDidChange(() => {
+    void refreshCloudLabel()
+      .then(() => {
+        orca.panels.post('sidebar.changed', statusPayload(true))
+      })
+      .catch(() => undefined)
+  })
+
+  async function assembleSelected(): Promise<void> {
+    const view = sessionView()
+    if (!view.selectedStoreId) return
+    if (!cloudTransportSupportsBridge()) return
+    const auth = await nodeAuth()
+    await assembleStore({
+      origin: auth.origin,
+      storeId: view.selectedStoreId,
+      auth: { nodeId: auth.nodeId, token: auth.token },
+      secrets
+    })
+  }
+
+  async function handleWakeup(taskId: string, storeId: string): Promise<void> {
+    if (!cloudTransportSupportsBridge()) return
+    const view = sessionView()
+    if (!view.stores.some((store) => store.storeId === storeId)) return
+    if (view.selectedStoreId && view.selectedStoreId !== storeId) return
+    if (!canClaimTask(taskId)) return
+    const auth = await nodeAuth()
+    await claimAndWake({
+      origin: auth.origin,
+      storeId,
+      taskId,
+      auth: { nodeId: auth.nodeId, token: auth.token },
+      secrets,
+      authorizedStoreIds: view.stores.map((store) => store.storeId),
+      selectedStoreId: view.selectedStoreId,
+      live: () => {
+        const current = sessionView()
+        return {
+          revoked: current.revoked,
+          connected: current.connected,
+          selectedStoreId: current.selectedStoreId,
+          authorizedStoreIds: current.stores.map((store) => store.storeId)
+        }
+      }
+    })
+  }
+
+  async function handleApprovalDecided(frame: {
+    approvalId: string
+    taskId: string
+    claimEpoch: number
+    decision: string
+    payloadSha256: string
+    toolFingerprint: string
+    expiresAt: string
+    decidedAt: string
+  }): Promise<void> {
+    const started = Date.now()
+    const held = heldTask(frame.taskId)
+    const expected =
+      held && !(held.tool === 'dispatch' && held.status === 'held') ? held.payloadSha256 : frame.payloadSha256
+    const dry = verifyApprovalDecidedDryRun({
+      decision: frame.decision,
+      payloadSha256: frame.payloadSha256,
+      expectedSha256: expected
+    })
+    if (dry.execute || hasRealWritePath()) fail('本阶段不执行写入')
+    if (sessionView().revoked) fail('过期、撤权或上下文失效，已拒绝', 'unavailable')
+    if (held) {
+      const staged = await verifyAndStageDecision(
+        {
+          approvalId: frame.approvalId,
+          taskId: frame.taskId,
+          claimEpoch: frame.claimEpoch,
+          payloadSha256: frame.payloadSha256,
+          expectedSha256: expected,
+          toolFingerprint: frame.toolFingerprint,
+          decision: frame.decision,
+          expiresAt: frame.expiresAt,
+          decidedAt: frame.decidedAt
+        },
+        secrets
+      )
+      if (staged.status === 'pending_confirmation') {
+        if (!cloudTransportSupportsBridgeV2()) fail('云端恢复回执接口不可用', 'unavailable')
+        const auth = await nodeAuth()
+        const ack = parseApprovalRecoveryAckRes(
+          await postBridgeV2(
+            auth.origin,
+            `/api/bridge/v2/tasks/${frame.taskId}/approval-recovery`,
+            { claimEpoch: frame.claimEpoch, approvalId: frame.approvalId },
+            { nodeId: auth.nodeId, token: auth.token, claimEpoch: frame.claimEpoch }
+          )
+        )
+        if (ack.taskId !== frame.taskId || ack.approvalId !== frame.approvalId || ack.claimEpoch !== frame.claimEpoch) {
+          fail('恢复回执与当前审批不匹配')
+        }
+        if (ack.payloadSha256 !== frame.payloadSha256) fail('内容哈希不匹配，已阻止')
+        if (ack.executable || ack.executed || ack.autoExecute || !ack.dryRun) fail('本阶段不执行写入')
+      }
+    }
+    if (Date.now() - started > 5000) fail('审批恢复超时')
+  }
+
+  async function dropActiveProfileAfterInvalid(): Promise<void> {
+    const active = activeAccount()
+    if (!active) {
+      await clearStoredProfiles()
+      return
+    }
+    savedAccounts = savedAccounts.filter((account) => account.profileId !== active.profileId)
+    delete profileSessions[active.profileId]
+    if (savedAccounts.length === 0) {
+      await clearStoredProfiles()
+      return
+    }
+    activeProfileId = mostRecentAccount(savedAccounts)?.profileId ?? ''
+    await persistProfiles()
+    await secrets.delete('nodeId')
+    await secrets.delete('nodeToken')
+    await secrets.delete('sessionIdentity')
+  }
+
+  function detachActiveSession(): void {
+    cancelRetry()
+    sessionEpoch += 1
+    pauseRecovery()
+    closeBridgeWs()
+    disconnectCloud()
+    resetAssembly()
+    resetPending()
+    resetClaimDispatch()
+    disableManagedEntry()
+    approvalSnapshotNeeded = false
+    approvalInflight.clear()
+    bootstrapClass = null
+    bootstrapStoreId = ''
+    queuedHint = 0
+    snapshotHeld = false
+  }
+
+  async function clearRuntimeSecrets(): Promise<void> {
+    await clearPending(secrets)
+    await clearKnowledgeSecret(secrets)
+    await secrets.delete(pauseKey)
+  }
+
+  async function handleUnexpectedClose(info: BridgeWsCloseInfo): Promise<void> {
+    clearTimeout(stableTimer)
+    if (credentialsInvalid(info) || closeReason(info) === 'scope_empty') pauseRecovery()
+    disconnectCloud()
+    orca.panels.post('sidebar.changed', statusPayload(true))
+    if (closeReason(info) === 'node_revoked') {
+      disableManagedEntry()
+      await revokeCleanup(secrets)
+      await clearPending(secrets)
+      await clearKnowledgeSecret(secrets)
+      await dropActiveProfileAfterInvalid()
+      orca.panels.post('sidebar.changed', statusPayload(true))
+      return
+    }
+    if (credentialsInvalid(info)) {
+      await clearInvalidCredentials(secrets)
+      await clearPending(secrets)
+      await clearKnowledgeSecret(secrets)
+      await dropActiveProfileAfterInvalid()
+      orca.panels.post('sidebar.changed', statusPayload(true))
+      return
+    }
+    if (closeReason(info) === 'scope_empty') {
+      disableManagedEntry()
+      await clearPending(secrets)
+      await secrets.set(pauseKey, currentNodeId() ?? '')
+      markSyncGap('当前节点授权店铺已空，已拒绝继续')
+      orca.panels.post('sidebar.changed', statusPayload(true))
+      return
+    }
+    scheduleRecovery()
+  }
+
+  async function openBridgeWs(): Promise<void> {
+    closeBridgeWs()
+    const generation = wsGeneration
+    const wsUrl = wsUrlForActive()
+    const active = activeAccount()
+    const nodeId = active ? active.nodeId : await readStoredNodeId(secrets)
+    const nodeToken = active ? active.nodeToken : await readStoredNodeToken(secrets)
+    if (!wsUrl || !nodeId || !nodeToken) fail('云端连接凭证不完整', 'unavailable')
+    if (!auto || disposed || generation !== wsGeneration) fail('连接已取消')
+    let handle: BridgeWsHandle | null = null
+    handle = await connectBridgeWs({
+      wsUrl,
+      nodeId,
+      nodeToken,
+      async onFrame(frame) {
+        if (generation !== wsGeneration) return
+        const parsed = await applyServerFrame(frame, secrets)
+        if (parsed.type === 'sync.snapshot') {
+          queuedHint = parsed.queuedHint
+          snapshotHeld = parsed.held.length > 0
+        }
+        handle?.send?.(
+          JSON.stringify({
+            v: parsed.v === 2 ? 2 : 1,
+            id: randomUUID(),
+            ts: Date.now(),
+            type: 'ack',
+            frameId: parsed.id
+          })
+        )
+        if (sessionView().revoked) {
+          pauseRecovery()
+          closeBridgeWs()
+          disableManagedEntry()
+          await clearPending(secrets)
+          await clearKnowledgeSecret(secrets)
+        } else if (parsed.type === 'task.wakeup') {
+          await handleWakeup(parsed.taskId, parsed.storeId)
+        } else if (parsed.type === 'approval.decided') {
+          await handleApprovalDecided(parsed)
+        } else if (parsed.type === 'approval.confirmed') {
+          if (parsed.executed || parsed.executable || parsed.autoExecute || !parsed.dryRun) fail('本阶段不执行写入')
+        } else if (parsed.type === 'store.updated' || parsed.type === 'skill.updated') {
+          if (cloudTransportSupportsBridge()) await assembleSelected()
+        } else if (parsed.type === 'task.cancel') {
+          const current = heldTask(parsed.taskId)
+          if (current && cloudTransportSupportsBridge()) {
+            const auth = await nodeAuth()
+            await postBridge(
+              auth.origin,
+              `/api/bridge/tasks/${parsed.taskId}/fail`,
+              {
+                claimEpoch: parsed.claimEpoch,
+                reason: 'cancelled',
+                message: '任务已取消',
+                retryable: false
+              },
+              { nodeId: auth.nodeId, token: auth.token, claimEpoch: parsed.claimEpoch }
+            )
+          }
+        }
+        orca.panels.post('sidebar.changed', statusPayload(true))
+      },
+      onClose(info) {
+        if (generation !== wsGeneration) return
+        wsGeneration++
+        bridgeWs = null
+        if (sessionView().revoked) {
+          orca.panels.post('sidebar.changed', statusPayload(true))
+          return
+        }
+        void handleUnexpectedClose(info)
+      }
+    })
+    if (generation !== wsGeneration) {
+      handle.close()
+      return
+    }
+    bridgeWs = handle
+    markReconnected()
+  }
+
+  async function waitForSnapshot(previousSeq: number): Promise<void> {
+    const deadline = Date.now() + 3000
+    while (sessionSnapshotSeq() <= previousSeq && Date.now() < deadline) {
+      await sleep(20)
+    }
+    if (sessionSnapshotSeq() <= previousSeq) {
+      fail('未能读取当前待审快照', 'unavailable')
+    }
+  }
+
+  async function refreshLiveState(reuseSocket = false): Promise<void> {
+    const socket = bridgeWs
+    const epoch = sessionEpoch
+    requireConnected()
+    const auth = await nodeAuth()
+    const nodeId = auth.nodeId
+    const nodeToken = auth.token
+    const origin = auth.origin
+    const storeId = currentStoreId()
+    bootstrapClass = null
+    if (!reuseSocket) beginReconnect()
+    try {
+      const ifConfigVersion = reusableConfigVersion(nodeId, storeId)
+      const bootHttp = await bootstrapStore(
+        origin,
+        storeId,
+        { nodeId, nodeToken },
+        {
+          ...(ifConfigVersion !== null ? { ifConfigVersion } : {}),
+          localState: { bots: [], skills: {}, agentKinds: {} }
+        }
+      )
+      if (disposed || !auto || epoch !== sessionEpoch || (reuseSocket && socket !== bridgeWs)) fail('连接已变化')
+      const boot = parseBootstrapRes(bootHttp.body, storeId)
+      applyBootstrap(boot)
+      if (!reuseSocket) {
+        const previousSeq = sessionSnapshotSeq()
+        await openBridgeWs()
+        await waitForSnapshot(previousSeq)
+      }
+      if (bootHttp.idempotentReplay) {
+        rejectIdempotentReplay()
+      } else {
+        applyReviewTargetHeader(bootHttp.reviewTargetHeader)
+      }
+      if (!reuseSocket) await assembleSelected()
+      if (epoch === sessionEpoch) finishReconnect()
+      bootstrapStoreId = storeId
+      bootstrapClass = bootHttp.dataClassHeader ?? null
+    } catch (error) {
+      if (epoch === sessionEpoch && auto && !disposed) {
+        markSyncGap(error instanceof Error ? error.message : '当前店铺同步失败')
+      }
+      throw error
+    } finally {
+      if (epoch === sessionEpoch) finishReconnect()
+    }
+  }
+
+  async function connectLiveState(): Promise<void> {
+    if (cloudTransportSupportsBootstrap()) {
+      await refreshLiveState()
+      rememberDisplayedReviewTarget()
+      return
+    }
+    await openBridgeWs()
+    await assembleSelected()
+    markIdentityVerified()
+  }
+
+  async function submitApprovalAndRelease(tool: string, session: SessionRef): Promise<void> {
+    const binding = managedBindingFor(session)
+    if (!binding) return
+    if (approvalInflight.has(binding.taskId)) return
+    approvalInflight.add(binding.taskId)
+    try {
+      const auth = await nodeAuth()
+      const view = sessionView()
+      if (!view.connected || !isIdentityVerified()) return
+      const task = heldTask(binding.taskId)
+      if (!task || !cloudTransportSupportsBridge()) return
+      if (task.status !== 'held') return
+      if (task.claimEpoch !== binding.claimEpoch) return
+      if (task.storeId !== binding.storeId) return
+      if (!task.nodeId || task.nodeId !== binding.nodeId || auth.nodeId !== binding.nodeId) return
+      if (view.selectedStoreId !== binding.storeId) return
+      const storeLabel = view.stores.find((store) => store.storeId === binding.storeId)?.name ?? ''
+      if (!storeLabel) return
+      const current = heldTask(binding.taskId)
+      if (!current || current.status !== 'held' || current.claimEpoch !== binding.claimEpoch) return
+      const payload = {
+        actionType:
+          tool === 'change_price'
+            ? 'change_price'
+            : tool === 'mass_message'
+              ? 'mass_message'
+              : tool === 'paid_api_call'
+                ? 'paid_api_call'
+                : tool === 'publish_content'
+                  ? 'publish_content'
+                  : 'other_external',
+        riskLevel: 'high' as const,
+        summary: `${storeLabel} · 高风险动作待审阅`,
+        toolFingerprint: sha256Hex(`dm-tool-v1\n${canonicalJson({ tool, args: {} })}`),
+        target: { object: tool, scope: storeLabel, before: null, after: null },
+        previewText: '只读草稿，批准后仍需确认'
+      }
+      const payloadSha256 = sha256Hex(`dm-approval-payload-v1\n${canonicalJson(payload)}`)
+      const approval = parseApprovalRes(
+        await postBridge(
+          auth.origin,
+          `/api/bridge/tasks/${binding.taskId}/approval-request`,
+          { claimEpoch: binding.claimEpoch, ...payload, payloadSha256 },
+          { nodeId: auth.nodeId, token: auth.token, claimEpoch: binding.claimEpoch }
+        )
+      )
+      approvalSnapshotNeeded = true
+      await markAwaitingApproval(binding.taskId, approval.approvalId, secrets, approval.expiresAt, {
+        payloadSha256,
+        toolFingerprint: payload.toolFingerprint
+      })
+    } finally {
+      approvalInflight.delete(binding.taskId)
+    }
+  }
+
+  orca.hooks.on('agent.tool.before', (event) => {
+    const session = {
+      terminalId: event.terminalId,
+      workspaceId: event.workspaceId
+    }
+    const managed = isManagedSession(session)
+    if (!managed) return undefined
+    const decision = decideToolBefore({
+      engine: event.agent,
+      managed: true,
+      tool: event.tool
+    })
+    if ('deny' in decision) {
+      const online = sessionView().connected && isIdentityVerified()
+      if (online) {
+        queueMicrotask(() => {
+          orca.log(redactSecrets('approval requested for managed tool'))
+          void submitApprovalAndRelease(event.tool, session).catch(() => {
+            orca.log(redactSecrets('approval request deferred'))
+          })
+        })
+      }
+      return { deny: online ? HIGH_RISK_ONLINE_PROMPT : HIGH_RISK_OFFLINE_PROMPT }
+    }
+    return undefined
+  })
+
+  orca.events.on('agent.status.changed', () => {
+    if (!bridgeWs) scheduleRecovery()
+  })
+
+  orca.panels.handle('sidebar.status', async (input) => {
+    parseEmptyInput(input, 'sidebar.status')
+    await requireSecretProtection(orca)
+    await refreshCloudLabel()
+    if (!bridgeWs) scheduleRecovery()
+    const view = sessionView()
+    const rebuild = approvalSnapshotNeeded || (view.lastFrameType === 'store.updated' && !view.lastSyncAt)
+    if (!flight && bridgeWs && view.connected && cloudTransportSupportsBootstrap() &&
+      (rebuild || view.reviewEnabled)) {
+      sidebarRefresh ??= refreshLiveState(!rebuild)
+        .then(() => { approvalSnapshotNeeded = false; rememberDisplayedReviewTarget() })
+        .catch(() => undefined)
+        .finally(() => { sidebarRefresh = null })
+      await sidebarRefresh
+    }
+    return statusPayload(true)
+  })
+
+  orca.panels.handle('bridge.gaps', async (input) => {
+    parseEmptyInput(input, 'bridge.gaps')
+    return { gaps: hostCapabilityGaps() }
+  })
+
+  orca.panels.handle('login.start', async (input) => {
+    const parsedInput = parseLoginStartInput(input)
+    await requireSecretProtection(orca)
+    const epoch = sessionEpoch
+    const active = activeAccount()
+    const cfg = await readCloudSettings(orca)
+    const targetUrl = parsedInput.cloudUrl ?? active?.cloudUrl ?? cfg.cloudUrl
+    const targetPort = parsedInput.cloudUrl
+      ? undefined
+      : active
+        ? active.cloudPort || undefined
+        : cfg.cloudPort || undefined
+    const origin = normalizeCloudOrigin(targetUrl, targetPort)
+    const preserve = sessionView().loggedIn || Boolean(parsedInput.addAccount && active)
+    const addMode = parsedInput.addAccount === true || preserve
+    const pending = parseRegisterPending(
+      await deviceStart(origin.origin, {
+        nodeName: '超级达麦云桥接',
+        orcaVersion: '1.4.274',
+        hostApiVersion: `${orca.api.major}.${orca.api.minor}`,
+        pluginVersion: PLUGIN_VERSION,
+        capabilities: ['secrets-own', 'settings-own', 'notifications-show', 'agent-read']
+      })
+    )
+    if (epoch !== sessionEpoch) fail('配对已取消', 'unavailable')
+    const url = validatePairingJump(origin.origin, pending.verificationUrl)
+    if (urlContainsToken(url)) fail('登录跳转不得携带节点凭证')
+    if (preserve) beginAddPairing(pending)
+    else beginPairing(pending)
+    pairingTargetOrigin = origin.origin
+    addingAccount = addMode
+    await refreshCloudLabel()
+    orca.log(redactSecrets('pairing page prepared'))
+    const payload = statusPayload(true)
+    orca.panels.post('sidebar.changed', payload)
+    return { url, userCode: pending.userCode, openExternal: true }
+  })
+
+  orca.panels.handle('login.poll', async (input) => {
+    parseEmptyInput(input, 'login.poll')
+    await requireSecretProtection(orca)
+    const epoch = sessionEpoch
+    const pairing = sessionView()
+    if (!pairing.pairingPending) fail('请先开始配对')
+    const deviceCode = pairingDeviceCode()
+    if (!deviceCode) fail('请先开始配对')
+    if (!pairingTargetOrigin) fail('请先开始配对')
+    const origin = normalizeCloudOrigin(pairingTargetOrigin)
+    const willSwitch = pairing.addingAccount && pairing.loggedIn
+    try {
+      const polled = parseRegisterPoll(await devicePoll(origin.origin, deviceCode))
+      if (epoch !== sessionEpoch) fail('配对已取消', 'unavailable')
+      if (polled.status === 'pending') {
+        return statusPayload(true)
+      }
+      if (polled.status === 'denied') {
+        clearPairing()
+        pairingTargetOrigin = ''
+        fail('配对已被拒绝，请重新开始', 'unavailable')
+      }
+      if (polled.status === 'expired') {
+        clearPairing()
+        pairingTargetOrigin = ''
+        fail('配对已过期，请重新开始', 'unavailable')
+      }
+      const profileId = makeProfileId(origin.origin, polled.nodeId)
+      const existing = findAccount(profileId)
+      const nodeToken = polled.nodeToken ?? existing?.nodeToken
+      if (!nodeToken) fail('云端未返回节点凭证', 'unavailable')
+      assertWsUrl(origin.origin, polled.wsUrl)
+      if (willSwitch) {
+        detachActiveSession()
+        await clearRuntimeSecrets()
+      }
+      const registered = { ...polled, nodeToken }
+      await completeRegistration(registered, secrets)
+      const view = sessionView()
+      const storeName =
+        view.storeLabel || view.stores.find((store) => store.storeId === view.selectedStoreId)?.name || ''
+      const enterpriseName = polled.tenant.name || ''
+      const label = buildAccountLabel(enterpriseName || storeName, origin.origin)
+      const selectedStoreId = view.selectedStoreId || polled.allowedStores[0]?.storeId || ''
+      const pilotStoreSlug = existing?.pilotStoreSlug || (await readOptionalSetting(orca, 'pilotStoreSlug'))
+      const account: SavedAccount = {
+        profileId,
+        label,
+        enterpriseName,
+        cloudUrl: origin.origin,
+        cloudPort: origin.port,
+        pilotStoreSlug,
+        nodeId: polled.nodeId,
+        nodeToken,
+        selectedStoreId,
+        updatedAt: nextTimestamp()
+      }
+      savedAccounts = upsertAccount(savedAccounts, account)
+      activeProfileId = profileId
+      profileSessions[profileId] = {
+        nodeId: polled.nodeId,
+        tenantId: polled.tenant.id,
+        tenantName: enterpriseName,
+        allowedStores: polled.allowedStores,
+        selectedStoreId,
+        wsUrl: polled.wsUrl,
+        protocolVersion: 1
+      }
+      await writeLegacySecretsFor(account)
+      await persistProfiles()
+      pairingTargetOrigin = ''
+      addingAccount = false
+      auto = true
+      retryCount = 0
+      await secrets.delete(pauseKey)
+      await restorePending(secrets)
+      restoreManagedFromPending()
+      await refreshCloudLabel()
+      if (willSwitch) {
+        try {
+          await connectOnce()
+        } catch {
+          scheduleRecovery()
+        }
+      } else {
+        scheduleRecovery()
+      }
+      const payload = statusPayload(true)
+      orca.panels.post('sidebar.changed', payload)
+      return payload
+    } catch (error) {
+      if (sessionView().pairingPending) {
+        clearPairing()
+        pairingTargetOrigin = ''
+      }
+      throw error
+    }
+  })
+
+  async function removeCurrentAccount(input: unknown): Promise<SidebarStatus> {
+    parseEmptyInput(input, 'account.remove')
+    await requireSecretProtection(orca)
+    detachActiveSession()
+    resetSession()
+    await clearRuntimeSecrets()
+    addingAccount = false
+    pairingTargetOrigin = ''
+    const current = activeAccount() ?? mostRecentAccount(savedAccounts)
+    if (current) {
+      savedAccounts = savedAccounts.filter((account) => account.profileId !== current.profileId)
+      delete profileSessions[current.profileId]
+    }
+    if (savedAccounts.length === 0) {
+      await clearStoredProfiles()
+      await refreshCloudLabel()
+      const payload = statusPayload(true)
+      orca.panels.post('sidebar.changed', payload)
+      return payload
+    }
+    const next = mostRecentAccount(savedAccounts)
+    if (next) {
+      activeProfileId = next.profileId
+      const identity = ensureProfileSession(next)
+      if (!next.selectedStoreId && identity.selectedStoreId) next.selectedStoreId = identity.selectedStoreId
+      savedAccounts = upsertAccount(savedAccounts, next)
+      await writeLegacySecretsFor(next)
+      await persistProfiles()
+      const restored = await restoreStoredRegistration(secrets)
+      if (!restored) {
+        if (identity.selectedStoreId && identity.allowedStores.length > 0) adoptAccountIdentity(identity)
+      }
+      auto = true
+      retryCount = 0
+      await refreshCloudLabel()
+      if (sessionView().loggedIn) {
+        try {
+          await connectOnce()
+        } catch {
+          scheduleRecovery()
+        }
+      }
+    } else {
+      activeProfileId = ''
+      await persistProfiles()
+      await refreshCloudLabel()
+    }
+    const payload = statusPayload(true)
+    orca.panels.post('sidebar.changed', payload)
+    return payload
+  }
+
+  orca.panels.handle('auth.reset', removeCurrentAccount)
+  orca.panels.handle('account.remove', removeCurrentAccount)
+
+  orca.panels.handle('account.beginAdd', async (input) => {
+    parseEmptyInput(input, 'account.beginAdd')
+    await requireSecretProtection(orca)
+    await refreshCloudLabel()
+    if (sessionView().pairingPending) {
+      clearPairing()
+      pairingTargetOrigin = ''
+    }
+    addingAccount = true
+    const payload = statusPayload(true)
+    orca.panels.post('sidebar.changed', payload)
+    return payload
+  })
+
+  orca.panels.handle('account.cancelAdd', async (input) => {
+    parseEmptyInput(input, 'account.cancelAdd')
+    await requireSecretProtection(orca)
+    addingAccount = false
+    pairingTargetOrigin = ''
+    if (sessionView().pairingPending) clearPairing()
+    if (!sessionView().loggedIn) {
+      const active = activeAccount() ?? mostRecentAccount(savedAccounts)
+      if (active) {
+        const identity = ensureProfileSession(active)
+        if (identity.selectedStoreId && identity.allowedStores.length > 0) {
+          activeProfileId = active.profileId
+          await writeLegacySecretsFor(active)
+          adoptAccountIdentity(identity)
+          await persistProfiles()
+          auto = true
+          retryCount = 0
+          try {
+            await connectOnce()
+          } catch {
+            scheduleRecovery()
+          }
+        }
+      }
+    }
+    await refreshCloudLabel()
+    const payload = statusPayload(true)
+    orca.panels.post('sidebar.changed', payload)
+    return payload
+  })
+
+  orca.panels.handle('account.switch', async (input) => {
+    const profileId = parseProfileIdInput(input, '切换账号')
+    await requireSecretProtection(orca)
+    const target = findAccount(profileId)
+    if (!target) fail('账号不存在或已被移除', 'invalid_params')
+    const view = sessionView()
+    if (profileId === activeProfileId && view.loggedIn && !view.pairingPending && !addingAccount) {
+      await refreshCloudLabel()
+      const payload = statusPayload(true)
+      orca.panels.post('sidebar.changed', payload)
+      return payload
+    }
+    detachActiveSession()
+    resetSession()
+    await clearRuntimeSecrets()
+    addingAccount = false
+    pairingTargetOrigin = ''
+    activeProfileId = target.profileId
+    const identity = ensureProfileSession(target)
+    if (!target.selectedStoreId && identity.selectedStoreId) target.selectedStoreId = identity.selectedStoreId
+    target.updatedAt = nextTimestamp()
+    savedAccounts = upsertAccount(savedAccounts, target)
+    profileSessions[target.profileId] = identity
+    await writeLegacySecretsFor(target)
+    await persistProfiles()
+    const restored = await restoreStoredRegistration(secrets)
+    if (!restored) {
+      const latest = profileSessions[target.profileId]
+      if (latest && latest.wsUrl) adoptAccountIdentity(latest)
+    }
+    auto = true
+    retryCount = 0
+    await secrets.delete(pauseKey)
+    await refreshCloudLabel()
+    if (sessionView().loggedIn) {
+      try {
+        await connectOnce()
+      } catch {
+        scheduleRecovery()
+      }
+    }
+    const payload = statusPayload(true)
+    orca.panels.post('sidebar.changed', payload)
+    return payload
+  })
+
+  orca.panels.handle('sync.connect', async (input) => {
+    const { storeId } = parseSyncConnectInput(input)
+    await requireSecretProtection(orca)
+    cancelRetry()
+    auto = true
+    retryCount = 0
+    await secrets.delete(pauseKey)
+    if (!auto || disposed) fail('连接已取消')
+    try {
+      await connectOnce(storeId)
+    } catch (error) {
+      if (sessionView().stores.some((s) => s.storeId === (storeId ?? currentStoreId()))) scheduleRecovery()
+      throw error
+    }
+    return statusPayload(true)
+  })
+
+  orca.panels.handle('sync.disconnect', async (input) => {
+    parseEmptyInput(input, 'sync.disconnect')
+    await requireSecretProtection(orca)
+    pauseRecovery()
+    closeBridgeWs()
+    disconnectCloud()
+    await secrets.set(pauseKey, currentNodeId() ?? '')
+    const payload = statusPayload(true)
+    orca.panels.post('sidebar.changed', payload)
+    return payload
+  })
+
+  orca.panels.handle('store.select', async (input) => {
+    const { storeId } = parseStoreSelectInput(input)
+    await requireSecretProtection(orca)
+    requireConnected()
+    selectStore(storeId)
+    const active = activeAccount()
+    if (active) {
+      active.selectedStoreId = storeId
+      active.updatedAt = nextTimestamp()
+      const existing = profileSessions[active.profileId]
+      if (existing) profileSessions[active.profileId] = { ...existing, selectedStoreId: storeId }
+      savedAccounts = upsertAccount(savedAccounts, active)
+      await writeLegacySecretsFor(active)
+      await persistProfiles()
+    }
+    try {
+      await connectLiveState()
+      await syncActiveAccountFromSession()
+    } catch (error) {
+      markSyncGap(error instanceof Error ? error.message : '切店后无法读取当前店铺')
+      throw error
+    }
+    return statusPayload(true)
+  })
+
+  orca.panels.handle('bridge.frame', async (input) => {
+    await requireSecretProtection(orca)
+    const parsed = await applyServerFrame(input, secrets)
+    if (sessionView().revoked) {
+      pauseRecovery()
+      closeBridgeWs()
+      await clearPending(secrets)
+      await clearKnowledgeSecret(secrets)
+      await dropActiveProfileAfterInvalid()
+    } else if (parsed.type === 'task.wakeup') {
+      await handleWakeup(parsed.taskId, parsed.storeId)
+    } else if (parsed.type === 'approval.decided') {
+      await handleApprovalDecided(parsed)
+    } else if (parsed.type === 'approval.confirmed') {
+      if (parsed.executed || parsed.executable || parsed.autoExecute || !parsed.dryRun) fail('本阶段不执行写入')
+    }
+    const payload = statusPayload(true)
+    orca.panels.post('sidebar.changed', payload)
+    return payload
+  })
+
+  orca.panels.handle('review.open', async (input) => {
+    const { approvalId } = parseReviewOpenInput(input)
+    assertCanonicalUuid(approvalId, 'approvalId')
+    await requireSecretProtection(orca)
+    requireConnected()
+    if (cloudTransportSupportsBootstrap()) {
+      await refreshLiveState()
+    }
+    const pending = verifyReviewTarget(approvalId)
+    const active = activeAccount()
+    const cfg = await readCloudSettings(orca)
+    const trustedCloudUrl = active ? active.cloudUrl : cfg.cloudUrl
+    const trustedCloudPort = active ? active.cloudPort || undefined : cfg.cloudPort || undefined
+    const origin = normalizeCloudOrigin(trustedCloudUrl, trustedCloudPort)
+    const approvalUrl = expectedApprovalUrl(trustedCloudUrl, pending.approvalId, trustedCloudPort)
+    if (approvalUrl !== `${origin.origin}/approvals/${pending.approvalId}`) {
+      fail('审阅链接与可信来源不一致')
+    }
+    const url = validateApprovalJump({
+      cloudUrl: trustedCloudUrl,
+      cloudPort: trustedCloudPort,
+      approvalId: pending.approvalId,
+      responseApprovalId: pending.approvalId,
+      approvalUrl
+    })
+    if (urlContainsToken(url)) fail('审阅跳转不得携带节点凭证')
+    const dry = verifyApprovalDecidedDryRun({
+      decision: 'approved',
+      payloadSha256: 'a'.repeat(64),
+      expectedSha256: 'a'.repeat(64)
+    })
+    if (dry.execute || hasRealWritePath()) fail('本阶段不执行写入')
+    return { url }
+  })
+
+  orca.panels.handle('knowledge.search', async (input) => {
+    await requireSecretProtection(orca)
+    requireConnected()
+    if (!input || typeof input !== 'object' || typeof (input as { query?: unknown }).query !== 'string') {
+      fail('请输入检索内容', 'invalid_params')
+    }
+    const auth = await nodeAuth()
+    return searchKnowledge({
+      origin: auth.origin,
+      storeId: sessionView().selectedStoreId,
+      query: (input as { query: string }).query,
+      secrets,
+      nodeId: auth.nodeId
+    })
+  })
+
+  orca.panels.handle('artifact.upload', async (input) => {
+    await requireSecretProtection(orca)
+    requireConnected()
+    if (!input || typeof input !== 'object') fail('产物无效', 'invalid_params')
+    const body = input as { taskId?: string; claimEpoch?: number; title?: string; bytesBase64?: string }
+    if (!body.taskId || !body.claimEpoch || !body.title || !body.bytesBase64) fail('产物无效', 'invalid_params')
+    assertWritableEpoch(body.taskId, body.claimEpoch)
+    const auth = await nodeAuth()
+    const bytes = Uint8Array.from(Buffer.from(body.bytesBase64, 'base64'))
+    return await uploadTaskArtifact({
+      origin: auth.origin,
+      taskId: body.taskId,
+      auth: { nodeId: auth.nodeId, token: auth.token, claimEpoch: body.claimEpoch },
+      kind: 'image',
+      mime: 'image/png',
+      title: body.title,
+      bytes,
+      filename: 'card.png'
+    })
+  })
+
+  orca.panels.handle('approval.consume', async (input) => {
+    await requireSecretProtection(orca)
+    requireConnected()
+    if (!input || typeof input !== 'object') fail('确认无效', 'invalid_params')
+    const body = input as { approvalId?: string; payloadSha256?: string }
+    if (!body.approvalId || !body.payloadSha256) fail('确认无效', 'invalid_params')
+    if (sessionView().revoked) fail('过期、撤权或上下文失效，已拒绝', 'unavailable')
+    const consumed = await consumeOnce(body.approvalId, body.payloadSha256, secrets)
+    if (consumed.status !== 'consumed') fail('确认后不得恢复执行')
+    return { execute: false, status: 'consumed' }
+  })
+
+  orca.panels.handle('approval.observeClosure', async (input) => {
+    await requireSecretProtection(orca)
+    requireConnected()
+    if (!input || typeof input !== 'object') fail('确认收尾无效', 'invalid_params')
+    const body = input as { approvalId?: string }
+    if (!body.approvalId) fail('确认收尾无效', 'invalid_params')
+    if (sessionView().revoked) fail('过期、撤权或上下文失效，已拒绝', 'unavailable')
+    const evidence = parseDryRunConfirmEvidence(input)
+    const closed = await markDryRunConfirmed(body.approvalId, evidence.uiLabel, secrets)
+    if (closed.status !== 'consumed' || closed.uiLabel !== evidence.uiLabel) fail('确认后不得恢复执行')
+    orca.panels.post('sidebar.changed', statusPayload(true))
+    return { execute: false, executed: false, dryRun: true, status: 'consumed', uiLabel: evidence.uiLabel }
+  })
+
+  await restorePending(secrets)
+  restoreManagedFromPending()
+  await initializeProfiles()
+  const restored = await restoreActiveRegistration()
+  let auto = restored && (await secrets.get(pauseKey)) !== currentNodeId()
+  await refreshCloudLabel()
+  scheduleRecovery()
+  shutdownWorker = () => {
+    disposed = true
+    sessionEpoch += 1
+    pauseRecovery()
+    closeBridgeWs()
+    disconnectCloud()
+  }
+}

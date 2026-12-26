@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>超级达麦云桥接</title>
+    <style>
+      :root {
+        --canvas: #f6f6f4;
+        --surface: #ffffff;
+        --ink: #141413;
+        --gold: #c27803;
+        --gold-soft: #fff6e5;
+        --line: #e4e2dc;
+        --muted: #5c5b57;
+        --ok: #1f7a3a;
+        --danger: #9f2d20;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: var(--canvas);
+        color: var(--ink);
+        font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      }
+      .wrap { padding: 16px; }
+      .brand {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+      .brand svg { width: 32px; height: 32px; color: var(--gold); flex: none; }
+      .brand h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: 0.01em; }
+      .brand p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+      .cloud-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--gold);
+        border-radius: 10px;
+        padding: 9px 12px;
+        margin-bottom: 12px;
+        font-size: 12px;
+      }
+      .cloud-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--ok);
+        flex: none;
+      }
+      .cloud-label { color: var(--muted); }
+      .cloud-url {
+        color: var(--ink);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        font-weight: 600;
+        word-break: break-all;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px;
+        margin-bottom: 12px;
+        box-shadow: 0 1px 2px rgba(20, 20, 19, 0.04);
+      }
+      .card-head { margin-bottom: 10px; }
+      .card-title { font-size: 15px; margin: 4px 0 0; font-weight: 650; }
+      .label { color: var(--muted); font-size: 12px; margin-bottom: 6px; display: block; }
+      .hint { margin: 0 0 12px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+      select, button, input { width: 100%; border-radius: 8px; font: inherit; }
+      select {
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--ink);
+        padding: 8px 10px;
+      }
+      input[type="text"] {
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--ink);
+        padding: 9px 10px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+      }
+      input[type="text"]:focus { outline: 2px solid #e7b455; outline-offset: 1px; }
+      button {
+        border: 0;
+        background: var(--ink);
+        color: #fff;
+        padding: 10px 12px;
+        cursor: pointer;
+        font-weight: 550;
+      }
+      button.primary { background: var(--ink); color: #fff; }
+      button.secondary {
+        background: var(--surface);
+        color: var(--ink);
+        border: 1px solid var(--line);
+      }
+      button.gold { background: var(--gold); color: #fff; }
+      button.danger { background: var(--danger); color: #fff; }
+      button.danger-outline { color: var(--danger); border-color: #eccbc6; }
+      button:disabled { opacity: 0.45; cursor: not-allowed; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td {
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        padding: 8px 0;
+        font-weight: 400;
+      }
+      td:last-child { text-align: right; font-weight: 550; }
+      .ok { color: var(--ok); }
+      .row { display: flex; align-items: center; gap: 8px; }
+      .row > :last-child { margin-left: auto; }
+      .msg { color: var(--muted); font-size: 12px; min-height: 18px; margin: 4px 0 0; }
+      .hidden { display: none !important; }
+
+      .target-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 6px;
+      }
+      .chip {
+        width: auto;
+        padding: 4px 9px;
+        border-radius: 999px;
+        border: 1px solid #eadfc9;
+        background: var(--gold-soft);
+        color: #7a4d00;
+        font-size: 11px;
+        font-weight: 650;
+      }
+      .field-tip { color: var(--muted); font-size: 11px; line-height: 1.5; flex: 1 1 180px; }
+      .back-btn { margin-bottom: 10px; }
+
+      .pair-card {
+        margin-top: 12px;
+        border: 1px solid #eadfc9;
+        background: linear-gradient(180deg, #fffaf1 0%, #ffffff 100%);
+        border-radius: 12px;
+        padding: 12px;
+      }
+      .pair-top {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .pair-top > :last-child { margin-left: auto; }
+      .pair-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: var(--gold-soft);
+        color: #7a4d00;
+        font-size: 11px;
+        font-weight: 650;
+      }
+      .pair-status { color: var(--muted); font-size: 11px; }
+      .pair-code-wrap {
+        background: var(--ink);
+        border-radius: 10px;
+        padding: 16px 8px;
+        margin-bottom: 10px;
+      }
+      .pair-code {
+        color: #ffffff;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 34px;
+        line-height: 1.1;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-align: center;
+        white-space: nowrap;
+        min-height: 38px;
+      }
+      .pair-actions { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+      .pair-actions .copy-btn { width: auto; min-width: 110px; padding: 8px 12px; }
+      .copy-feedback { color: var(--ok); font-size: 12px; font-weight: 550; }
+      .copy-fallback {
+        position: fixed;
+        top: -9999px;
+        left: -9999px;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        border: 0;
+        padding: 0;
+      }
+      .pair-guide {
+        margin: 10px 0 12px;
+        padding: 9px 10px;
+        border-radius: 8px;
+        background: #f3f1eb;
+        color: #3f3e3a;
+        font-size: 12px;
+        line-height: 1.55;
+      }
+
+      .switch-block {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 12px;
+        margin-bottom: 12px;
+      }
+      .switch-block .label { margin-bottom: 5px; }
+      .account-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .account-actions button { padding: 8px 6px; font-size: 12px; }
+      .account-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .account-chip {
+        width: auto;
+        max-width: 100%;
+        border: 1px solid var(--line);
+        background: #faf9f6;
+        color: var(--muted);
+        padding: 4px 9px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 550;
+        text-align: left;
+      }
+      .account-chip.active {
+        border-color: #e7b455;
+        background: var(--gold-soft);
+        color: #7a4d00;
+        font-weight: 650;
+      }
+
+      .session-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .session-head > :last-child { margin-left: auto; }
+      .enterprise { font-size: 15px; font-weight: 650; }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: #f3f1eb;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .field { margin-bottom: 10px; }
+      .session-meta {
+        margin: 12px 0;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 2px 10px;
+      }
+      .meta-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .meta-row > :last-child { margin-left: auto; }
+      .meta-row + .meta-row { border-top: 1px solid var(--line); }
+      .meta-row strong { color: var(--ink); font-weight: 600; }
+      .reset-ack {
+        margin-top: 10px;
+        border: 1px solid #eccbc6;
+        background: #fdf4f2;
+        border-radius: 10px;
+        padding: 10px;
+      }
+      .reset-ack-text { margin: 0 0 10px; color: #6d1f16; font-size: 12px; line-height: 1.55; }
+      .ack-actions { display: flex; gap: 8px; }
+      .ack-actions button { flex: 1; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="brand">
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" role="img" aria-label="超级达麦">
+          <path d="M16 0 22 7V11L16 16 10 11V7Z"></path>
+          <path d="M2 10 14 20V32L2 22Z"></path>
+          <path d="M30 10 18 20V32L30 22Z"></path>
+        </svg>
+        <div>
+          <h1>超级达麦云桥接</h1>
+          <p>damai-cloud-bridge · v0.2.0</p>
+        </div>
+      </div>
+
+      <div class="cloud-bar" id="cloud-bar">
+        <span class="cloud-dot" aria-hidden="true"></span>
+        <span class="cloud-label">当前云端：</span>
+        <code class="cloud-url" id="cloud-url">—</code>
+      </div>
+
+      <div class="card" id="login-card">
+        <div class="card-head">
+          <div class="label" id="login-kicker">企业账号</div>
+          <h2 class="card-title" id="login-title">连接云端工作台</h2>
+        </div>
+        <button id="back-to-account" class="secondary back-btn hidden" type="button">返回已有账号</button>
+        <p class="hint" id="login-hint">登录企业账号后生成 8 位一次性配对码，在云端工作台核准即可绑定本机。</p>
+        <div class="field" id="target-field">
+          <label class="label" for="target-cloud-url">目标云端地址</label>
+          <input
+            id="target-cloud-url"
+            type="text"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="目标云端地址"
+          />
+          <div class="target-row">
+            <button id="use-default-cloud" class="chip" type="button">填入默认公网</button>
+            <span class="field-tip">支持私有化 HTTPS 域名与本机回环 127.0.0.1 / localhost（可带端口）</span>
+          </div>
+        </div>
+        <button id="login-btn" class="gold" type="button">登录企业账号</button>
+
+        <div class="pair-card hidden" id="pair-card">
+          <div class="pair-top">
+            <span class="pair-badge">8 位一次性配对码</span>
+            <span class="pair-status">等待云端核准</span>
+          </div>
+          <div class="pair-code-wrap">
+            <div class="pair-code" id="pair-code" aria-live="polite"></div>
+          </div>
+          <div class="pair-actions">
+            <button id="copy-code-btn" class="secondary copy-btn" type="button">复制配对码</button>
+            <span class="copy-feedback" id="copy-feedback" role="status" aria-live="polite"></span>
+          </div>
+          <textarea id="copy-fallback" class="copy-fallback" readonly aria-hidden="true" tabindex="-1"></textarea>
+          <p class="pair-guide">前往云端工作台 → 执行节点 (/pilot/nodes) 输入此 8 位配对码核准绑定</p>
+          <button id="pair-reset-btn" class="secondary" type="button">取消配对</button>
+        </div>
+      </div>
+
+      <div class="card hidden" id="session-card">
+        <div class="switch-block">
+          <label class="label" for="account-select">当前账号空间</label>
+          <select id="account-select" aria-label="当前账号空间"></select>
+          <div class="account-actions">
+            <button id="add-account-btn" class="secondary" type="button">+ 添加新账号</button>
+            <button id="remove-account-btn" class="secondary danger-outline" type="button">移除当前账号</button>
+          </div>
+          <div class="account-list" id="account-list" aria-label="已保存账号空间"></div>
+        </div>
+        <div class="session-head">
+          <div>
+            <div class="label">当前空间</div>
+            <div class="enterprise" id="enterprise">已登录示例企业</div>
+          </div>
+          <span class="pill" id="connection-pill">未连接</span>
+        </div>
+        <div class="field">
+          <label class="label" for="store">连接店铺</label>
+          <select id="store" aria-label="连接店铺"></select>
+        </div>
+        <button id="sync-btn" class="primary" type="button">连接并同步团队</button>
+        <div class="session-meta">
+          <div class="meta-row"><span>空间状态</span><strong id="space-state">待同步</strong></div>
+          <div class="meta-row"><span>最近同步</span><strong id="sync-time">—</strong></div>
+        </div>
+        <div class="reset-ack hidden" id="reset-ack" role="dialog" aria-label="移除当前账号二次确认">
+          <p class="reset-ack-text">确认移除当前账号配对凭证？（其他已保存账号不受影响）</p>
+          <div class="ack-actions">
+            <button id="reset-ack-yes" class="danger" type="button">确认移除</button>
+            <button id="reset-ack-no" class="secondary" type="button">取消</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card hidden" id="sync-card">
+        <div class="label">团队同步状态</div>
+        <table>
+          <tbody>
+            <tr><td>员工与岗位</td><td id="staff">待同步</td></tr>
+            <tr><td>技能版本</td><td id="skills">待同步</td></tr>
+            <tr><td>知识库检索</td><td id="knowledge">待同步</td></tr>
+          </tbody>
+        </table>
+        <div class="row" style="margin-top: 10px">
+          <span class="ok" id="connected-label">未连接</span>
+          <span id="sync-time-inline"></span>
+        </div>
+        <div style="height: 10px"></div>
+        <button id="review-btn" class="secondary" type="button">查看任务与审批</button>
+      </div>
+
+      <p class="msg" id="msg" role="status"></p>
+    </div>
+    <script>
+      const msg = document.getElementById('msg')
+      const loginCard = document.getElementById('login-card')
+      const sessionCard = document.getElementById('session-card')
+      const syncCard = document.getElementById('sync-card')
+      const loginBtn = document.getElementById('login-btn')
+      const loginHint = document.getElementById('login-hint')
+      const loginKicker = document.getElementById('login-kicker')
+      const loginTitle = document.getElementById('login-title')
+      const backBtn = document.getElementById('back-to-account')
+      const targetField = document.getElementById('target-field')
+      const targetCloudUrl = document.getElementById('target-cloud-url')
+      const useDefaultBtn = document.getElementById('use-default-cloud')
+      const pairCard = document.getElementById('pair-card')
+      const pairCode = document.getElementById('pair-code')
+      const copyBtn = document.getElementById('copy-code-btn')
+      const copyFeedback = document.getElementById('copy-feedback')
+      const copyFallback = document.getElementById('copy-fallback')
+      const pairResetBtn = document.getElementById('pair-reset-btn')
+      const accountSelect = document.getElementById('account-select')
+      const accountList = document.getElementById('account-list')
+      const addAccountBtn = document.getElementById('add-account-btn')
+      const removeAccountBtn = document.getElementById('remove-account-btn')
+      const resetAck = document.getElementById('reset-ack')
+      const resetAckYes = document.getElementById('reset-ack-yes')
+      const resetAckNo = document.getElementById('reset-ack-no')
+      const cloudUrlEl = document.getElementById('cloud-url')
+
+      let latestStatus = null
+      let savedAccounts = []
+      let activeProfileId = ''
+      let defaultCloudUrl = ''
+      let targetTouched = false
+      let pairingAddMode = false
+      let pendingApprovalId = ''
+      let reviewEnabled = false
+      let pendingUserCode = ''
+      let pollGeneration = 0
+      let pollTimer = null
+      let loginBusy = false
+      let copyTimer = null
+      let removeConfirmProfileId = ''
+
+      function show(el, on) { el.classList.toggle('hidden', !on) }
+
+      function setCloudUrl(url) {
+        cloudUrlEl.textContent = typeof url === 'string' && url ? url : '—'
+      }
+
+      function accountsList() {
+        return Array.isArray(savedAccounts) ? savedAccounts : []
+      }
+
+      function activeAccount() {
+        return accountsList().find((account) => account.profileId === activeProfileId) || null
+      }
+
+      function applyTargetDefault(force) {
+        if (!force && targetTouched) return
+        if (defaultCloudUrl) targetCloudUrl.value = defaultCloudUrl
+      }
+
+      function setAddLoginView() {
+        loginKicker.textContent = '添加新账号'
+        loginTitle.textContent = '登录新的云端空间'
+        loginHint.textContent = '不会覆盖其他已保存账号。输入目标云端地址后生成 8 位一次性配对码，核准后自动加入账号列表。'
+        loginBtn.textContent = '生成配对码并登录'
+        show(backBtn, accountsList().length > 0)
+        show(targetField, true)
+        show(loginBtn, true)
+        show(loginHint, true)
+      }
+
+      function setFirstLoginView() {
+        loginKicker.textContent = '企业账号'
+        loginTitle.textContent = '连接云端工作台'
+        loginHint.textContent = '登录企业账号后生成 8 位一次性配对码，在云端工作台核准即可绑定本机。'
+        loginBtn.textContent = '登录企业账号'
+        show(backBtn, accountsList().length > 0)
+        show(targetField, true)
+        show(loginBtn, true)
+        show(loginHint, true)
+      }
+
+      function clearPairingView() {
+        pendingUserCode = ''
+        if (pollTimer) {
+          clearTimeout(pollTimer)
+          pollTimer = null
+        }
+        pairCode.textContent = ''
+        copyBtn.textContent = '复制配对码'
+        copyBtn.disabled = true
+        copyFeedback.textContent = ''
+        if (copyTimer) {
+          clearTimeout(copyTimer)
+          copyTimer = null
+        }
+        show(pairCard, false)
+      }
+
+      function setPairingView(userCode) {
+        pendingUserCode = typeof userCode === 'string' ? userCode : ''
+        pairCode.textContent = pendingUserCode
+        copyBtn.disabled = pendingUserCode === ''
+        show(loginCard, true)
+        show(sessionCard, false)
+        show(syncCard, false)
+        show(pairCard, true)
+        show(loginBtn, false)
+        show(loginHint, false)
+        show(targetField, false)
+        show(backBtn, accountsList().length > 0)
+      }
+
+      function renderAccounts() {
+        const accounts = accountsList()
+        accountSelect.innerHTML = ''
+        for (const account of accounts) {
+          if (!account || typeof account.profileId !== 'string') continue
+          const option = document.createElement('option')
+          option.value = account.profileId
+          option.textContent = account.label || account.enterpriseName || account.cloudUrl || account.profileId
+          if (account.profileId === activeProfileId) option.selected = true
+          accountSelect.appendChild(option)
+        }
+        accountSelect.disabled = accounts.length === 0
+        accountList.innerHTML = ''
+        for (const account of accounts) {
+          if (!account || typeof account.profileId !== 'string') continue
+          const chip = document.createElement('button')
+          chip.type = 'button'
+          chip.className = 'account-chip' + (account.profileId === activeProfileId ? ' active' : '')
+          chip.textContent = account.label || account.enterpriseName || account.cloudUrl || account.profileId
+          chip.addEventListener('click', () => { void switchAccount(account.profileId) })
+          accountList.appendChild(chip)
+        }
+      }
+
+      function applyStatus(status) {
+        if (!status || typeof status !== 'object') return
+        latestStatus = status
+        savedAccounts = Array.isArray(status.savedAccounts) ? status.savedAccounts : []
+        activeProfileId = typeof status.activeProfileId === 'string' ? status.activeProfileId : ''
+        if (typeof status.defaultCloudUrl === 'string' && status.defaultCloudUrl) {
+          defaultCloudUrl = status.defaultCloudUrl
+        }
+        setCloudUrl(status.cloudUrl)
+        renderAccounts()
+        const adding = status.addingAccount === true
+        const pairing = status.pairingPending === true
+        const showLogin = !status.loggedIn || adding
+        show(loginCard, showLogin)
+        show(sessionCard, !!status.loggedIn && !adding)
+        show(syncCard, !!status.loggedIn && !adding)
+        if (showLogin) {
+          if (adding) setAddLoginView()
+          else setFirstLoginView()
+          if (pairing) {
+            const code = typeof status.pairingCode === 'string' && status.pairingCode ? status.pairingCode : pendingUserCode
+            setPairingView(code)
+          } else {
+            clearPairingView()
+            show(targetField, true)
+            show(loginBtn, true)
+            show(loginHint, true)
+            applyTargetDefault(false)
+            show(backBtn, accountsList().length > 0 && adding)
+          }
+        } else {
+          clearPairingView()
+          if (removeConfirmProfileId && removeConfirmProfileId !== activeProfileId) show(resetAck, false)
+        }
+        document.getElementById('enterprise').textContent = status.loggedIn
+          ? '已登录' + (status.enterpriseName || '')
+          : status.pairingPending
+            ? '等待云端配对'
+            : '尚未登录'
+        const storeSelect = document.getElementById('store')
+        const stores = Array.isArray(status.stores) ? status.stores : []
+        storeSelect.innerHTML = ''
+        for (const store of stores) {
+          if (!store || typeof store.storeId !== 'string' || typeof store.name !== 'string') continue
+          const option = document.createElement('option')
+          option.value = store.storeId
+          option.textContent = store.name
+          if (store.storeId === status.selectedStoreId) option.selected = true
+          storeSelect.appendChild(option)
+        }
+        const connectedText = status.reconnecting
+          ? '重连中'
+          : status.connected
+            ? '已连接'
+            : '未连接'
+        document.getElementById('connection-pill').textContent = connectedText
+        document.getElementById('connected-label').textContent = connectedText
+        document.getElementById('space-state').textContent = status.loggedIn
+          ? status.connected
+            ? '已连接云端'
+            : '等待连接云端'
+          : '—'
+        document.getElementById('staff').textContent = status.staffReady || '不可用'
+        document.getElementById('skills').textContent = status.skillsReady || '不可用'
+        document.getElementById('knowledge').textContent = status.knowledgeReady || '不可用'
+        document.getElementById('sync-time').textContent = status.lastSyncLabel || '—'
+        document.getElementById('sync-time-inline').textContent = status.lastSyncLabel || ''
+        pendingApprovalId = typeof status.pendingApprovalId === 'string' ? status.pendingApprovalId : ''
+        reviewEnabled = status.reviewEnabled === true && pendingApprovalId !== ''
+        document.getElementById('review-btn').disabled = !reviewEnabled
+        msg.textContent = status.message || ''
+      }
+
+      async function request(name, input) {
+        return await orca.plugin.request(name, input)
+      }
+
+      function errorText(err, fallback) {
+        if (err && typeof err.message === 'string' && err.message) return err.message
+        return fallback
+      }
+
+      function stopPolling() {
+        pollGeneration += 1
+        if (pollTimer) {
+          clearTimeout(pollTimer)
+          pollTimer = null
+        }
+      }
+
+      function startPolling() {
+        stopPolling()
+        const generation = pollGeneration
+        const schedule = () => {
+          if (generation !== pollGeneration) return
+          pollTimer = setTimeout(() => { void tick() }, 5000)
+        }
+        const tick = async () => {
+          if (generation !== pollGeneration) return
+          let status = null
+          try {
+            status = await request('login.poll')
+          } catch (err) {
+            if (generation !== pollGeneration) return
+            let latest = null
+            try {
+              latest = await request('sidebar.status')
+            } catch (_) {
+              latest = null
+            }
+            if (latest) applyStatus(latest)
+            if (latest && latest.pairingPending) {
+              msg.textContent = '等待云端核准，稍后继续查询'
+              schedule()
+              return
+            }
+            stopPolling()
+            clearPairingView()
+            msg.textContent = errorText(err, '配对未完成，请重新开始')
+            return
+          }
+          if (generation !== pollGeneration) return
+          applyStatus(status)
+          if (status && status.pairingPending) {
+            schedule()
+            return
+          }
+          stopPolling()
+          if (!status || !status.loggedIn) clearPairingView()
+        }
+        void tick()
+      }
+
+      function openExternalSafely(url) {
+        try {
+          const opened = orca.shell.openExternal(url)
+          if (opened && typeof opened.then === 'function') opened.catch(() => {})
+        } catch (_) {
+          // A refused or cancelled browser jump must never hide the pairing code.
+        }
+      }
+
+      async function refresh() {
+        try {
+          const status = await request('sidebar.status')
+          applyStatus(status)
+          if (status && status.pairingPending && !loginBusy) startPolling()
+        } catch (err) {
+          msg.textContent = '暂时无法读取状态'
+        }
+      }
+
+      async function copyPairingCode() {
+        const code = pendingUserCode
+        if (!code) return
+        let copied = false
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(code)
+            copied = true
+          }
+        } catch (_) {
+          copied = false
+        }
+        if (!copied) {
+          try {
+            copyFallback.value = code
+            copyFallback.focus()
+            copyFallback.select()
+            copied = document.execCommand('copy')
+          } catch (_) {
+            copied = false
+          }
+        }
+        copyBtn.textContent = copied ? '已复制' : '复制配对码'
+        copyFeedback.textContent = copied ? '已复制到剪贴板' : '复制失败，请手动选择配对码'
+        if (copyTimer) clearTimeout(copyTimer)
+        copyTimer = setTimeout(() => {
+          copyBtn.textContent = '复制配对码'
+          copyFeedback.textContent = ''
+        }, 2000)
+      }
+
+      async function performReset() {
+        stopPolling()
+        show(resetAck, false)
+        try {
+          const status = await request('auth.reset')
+          clearPairingView()
+          targetTouched = false
+          applyStatus(status)
+          show(loginCard, true)
+          msg.textContent = '已取消配对，可重新登录'
+        } catch (err) {
+          try {
+            applyStatus(await request('sidebar.status'))
+          } catch (_) {
+            // Keep the current view; the message below tells the user to retry.
+          }
+          msg.textContent = errorText(err, '重置未完成，请重试')
+        }
+      }
+
+      async function cancelAdd(notice) {
+        stopPolling()
+        show(resetAck, false)
+        try {
+          const status = await request('account.cancelAdd')
+          clearPairingView()
+          targetTouched = false
+          applyStatus(status)
+          msg.textContent = notice || ''
+        } catch (err) {
+          try {
+            applyStatus(await request('sidebar.status'))
+          } catch (_) {
+            // Keep the current view; the message below tells the user to retry.
+          }
+          msg.textContent = errorText(err, '返回已有账号失败，请重试')
+        }
+      }
+
+      async function switchAccount(profileId) {
+        if (!profileId || profileId === activeProfileId) return
+        msg.textContent = '正在切换账号空间…'
+        try {
+          const status = await request('account.switch', { profileId })
+          show(resetAck, false)
+          removeConfirmProfileId = ''
+          applyStatus(status)
+          msg.textContent = '已切换到 ' + (status.activeProfileLabel || status.cloudUrl || '目标账号')
+        } catch (err) {
+          try {
+            applyStatus(await request('sidebar.status'))
+          } catch (_) {
+            // Keep the current view; the message below tells the user to retry.
+          }
+          msg.textContent = errorText(err, '账号空间切换未完成，请重试')
+        }
+      }
+
+      async function removeCurrentAccount() {
+        stopPolling()
+        show(resetAck, false)
+        removeConfirmProfileId = ''
+        try {
+          const status = await request('account.remove')
+          clearPairingView()
+          targetTouched = false
+          applyStatus(status)
+          if (status.loggedIn) msg.textContent = '已移除当前账号，已切换至最近账号'
+          else msg.textContent = '已移除当前账号并清除本机配对凭证'
+        } catch (err) {
+          try {
+            applyStatus(await request('sidebar.status'))
+          } catch (_) {
+            // Keep the current view; the message below tells the user to retry.
+          }
+          msg.textContent = errorText(err, '移除账号未完成，请重试')
+        }
+      }
+
+      targetCloudUrl.addEventListener('input', () => { targetTouched = true })
+
+      useDefaultBtn.addEventListener('click', () => {
+        targetTouched = false
+        if (defaultCloudUrl) targetCloudUrl.value = defaultCloudUrl
+      })
+
+      loginBtn.addEventListener('click', async () => {
+        if (loginBusy) return
+        const target = targetCloudUrl.value.trim()
+        if (!target) {
+          msg.textContent = '请输入目标云端地址'
+          targetCloudUrl.focus()
+          return
+        }
+        const addMode = latestStatus
+          ? latestStatus.loggedIn === true || latestStatus.addingAccount === true
+          : false
+        loginBusy = true
+        loginBtn.disabled = true
+        stopPolling()
+        clearPairingView()
+        msg.textContent = ''
+        try {
+          const result = await request('login.start', { cloudUrl: target, addAccount: addMode })
+          if (!result || typeof result.userCode !== 'string' || !result.userCode) {
+            throw new Error('云端未返回配对码')
+          }
+          pairingAddMode = addMode
+          setPairingView(result.userCode)
+          msg.textContent = '已生成配对码，请在云端工作台核准绑定'
+          if (typeof result.url === 'string' && result.url && result.openExternal !== false) {
+            openExternalSafely(result.url)
+          }
+          loginBusy = false
+          loginBtn.disabled = false
+          startPolling()
+        } catch (err) {
+          loginBusy = false
+          loginBtn.disabled = false
+          clearPairingView()
+          show(targetField, true)
+          show(loginBtn, true)
+          msg.textContent = errorText(err, '无法打开云端登录页')
+        }
+      })
+
+      copyBtn.addEventListener('click', () => { void copyPairingCode() })
+
+      pairResetBtn.addEventListener('click', async () => {
+        if (latestStatus && (latestStatus.addingAccount === true || latestStatus.loggedIn === true)) {
+          await cancelAdd('已取消添加新账号')
+          return
+        }
+        await performReset()
+      })
+
+      backBtn.addEventListener('click', () => { void cancelAdd() })
+
+      accountSelect.addEventListener('change', () => {
+        void switchAccount(accountSelect.value)
+      })
+
+      addAccountBtn.addEventListener('click', async () => {
+        targetTouched = false
+        msg.textContent = ''
+        try {
+          const status = await request('account.beginAdd')
+          applyStatus(status)
+          applyTargetDefault(true)
+          targetCloudUrl.focus()
+        } catch (err) {
+          msg.textContent = errorText(err, '无法进入添加账号')
+        }
+      })
+
+      removeAccountBtn.addEventListener('click', () => {
+        removeConfirmProfileId = activeProfileId
+        show(resetAck, true)
+      })
+
+      resetAckNo.addEventListener('click', () => {
+        removeConfirmProfileId = ''
+        show(resetAck, false)
+      })
+
+      resetAckYes.addEventListener('click', () => { void removeCurrentAccount() })
+
+      document.getElementById('sync-btn').addEventListener('click', async () => {
+        try {
+          const storeId = document.getElementById('store').value
+          applyStatus(await request('sync.connect', storeId ? { storeId } : {}))
+        } catch (err) {
+          try {
+            const current = await request('sidebar.status')
+            applyStatus(current)
+            if (current.reconnecting) return
+            if (current.connected && current.lastSyncLabel) {
+              msg.textContent = '本次请求未获确认，最近同步时间为 ' + current.lastSyncLabel
+            } else if (!current.connected) {
+              msg.textContent = '本次团队同步失败，当前未连接，请检查网络和授权'
+            } else {
+              msg.textContent = '连接已建立，团队同步结果尚未确认'
+            }
+          } catch (_) {
+            msg.textContent = '本次同步结果无法读取，以上为上次状态'
+          }
+        }
+      })
+
+      document.getElementById('store').addEventListener('change', async () => {
+        try {
+          const storeId = document.getElementById('store').value
+          if (!storeId) return
+          applyStatus(await request('store.select', { storeId }))
+        } catch (err) {
+          msg.textContent = '切店未完成'
+        }
+      })
+
+      document.getElementById('review-btn').addEventListener('click', async () => {
+        try {
+          if (!reviewEnabled || !pendingApprovalId) throw new Error('disabled')
+          const result = await request('review.open', { approvalId: pendingApprovalId })
+          if (!result || typeof result.url !== 'string') throw new Error('bad')
+          openExternalSafely(result.url)
+        } catch (err) {
+          msg.textContent = '无法打开云端审阅页'
+        }
+      })
+
+      orca.plugin.on('sidebar.changed', (status) => {
+        applyStatus(status)
+        if (status && status.loggedIn && !status.pairingPending) stopPolling()
+        else if (status && status.pairingPending && !loginBusy) startPolling()
+      })
+
+      function leavePage() {
+        stopPolling()
+        clearPairingView()
+      }
+      window.addEventListener('pagehide', leavePage)
+      window.addEventListener('beforeunload', leavePage)
+      refresh()
+    </script>
+  </body>
+</html>

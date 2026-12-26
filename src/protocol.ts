@@ -1,0 +1,73 @@
+// Panel <-> worker contract. Cloud wire types follow the shared bridge protocol.
+export {}
+
+export type SidebarStore = {
+  storeId: string
+  name: string
+}
+
+export type SidebarAccount = {
+  profileId: string
+  label: string
+  enterpriseName: string
+  cloudUrl: string
+  cloudPort: string
+  pilotStoreSlug: string
+  selectedStoreId: string
+  nodeId: string
+}
+
+export type SidebarStatus = {
+  loggedIn: boolean
+  pairingPending: boolean
+  /** The 8-character pairing code while a pairing is pending; empty otherwise. */
+  pairingCode: string
+  /** The cloud origin currently in effect (active saved account, pairing target, or Settings). */
+  cloudUrl: string
+  /** Default public SaaS origin, offered as the prefilled target cloud URL. */
+  defaultCloudUrl: string
+  /** Masked saved accounts; never includes node tokens. */
+  savedAccounts: SidebarAccount[]
+  activeProfileId: string
+  activeProfileLabel: string
+  addingAccount: boolean
+  pairingCloudUrl: string
+  enterpriseName: string
+  storeLabel: string
+  stores: SidebarStore[]
+  selectedStoreId: string
+  connected: boolean
+  reconnecting: boolean
+  lastSyncLabel: string
+  staffReady: string
+  skillsReady: string
+  knowledgeReady: string
+  pendingApprovalId: string
+  reviewEnabled: boolean
+  secretsReady: boolean
+  message: string
+}
+
+export type JumpTarget = {
+  url: string
+}
+
+declare module 'orca' {
+  interface PluginRequests {
+    'sidebar.status': { output: SidebarStatus }
+    'login.start': { input: { cloudUrl?: string; addAccount?: boolean }; output: JumpTarget & { userCode: string; openExternal: boolean } }
+    'login.poll': { output: SidebarStatus }
+    'auth.reset': { output: SidebarStatus }
+    'account.switch': { input: { profileId: string }; output: SidebarStatus }
+    'account.beginAdd': { output: SidebarStatus }
+    'account.cancelAdd': { output: SidebarStatus }
+    'account.remove': { output: SidebarStatus }
+    'review.open': { input: { approvalId: string }; output: JumpTarget }
+    'sync.connect': { input: { storeId?: string }; output: SidebarStatus }
+    'sync.disconnect': { output: SidebarStatus }
+    'store.select': { input: { storeId: string }; output: SidebarStatus }
+  }
+  interface PluginPanelEvents {
+    'sidebar.changed': SidebarStatus
+  }
+}
