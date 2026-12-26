@@ -1,0 +1,63 @@
+{
+  "manifestVersion": 2,
+  "publisher": "super-damai",
+  "id": "damai-cloud-bridge",
+  "name": "超级达麦云桥接",
+  "version": "0.3.0",
+  "description": "超级达麦本机云桥接：侧栏展示连接状态，并通过云端页面完成登录与审阅。",
+  "author": {
+    "name": "Super Damai"
+  },
+  "license": "MIT",
+  "homepage": "https://damai.fckvip.cn",
+  "repository": "https://github.com/liuyaaixxa/damai-cloud-bridge",
+  "engines": {
+    "orca": ">=1.4.274"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    { "kind": "secrets:own" },
+    { "kind": "settings:own" },
+    { "kind": "notifications:show" },
+    { "kind": "agent:read" }
+  ],
+  "contributes": {
+    "panels": [
+      {
+        "id": "sidebar",
+        "title": "超级达麦云桥接",
+        "icon": {
+          "path": "M16 0 22 7V11L16 16 10 11V7Z M2 10 14 20V32L2 22Z M30 10 18 20V32L30 22Z",
+          "viewBox": "0 0 32 32",
+          "mode": "fill"
+        },
+        "entry": "src/panel.html",
+        "ui": "html"
+      }
+    ],
+    "settings": [
+      {
+        "key": "cloudUrl",
+        "title": "云端地址",
+        "description": "默认预置公网云端地址。私有化客户可改填自有 HTTPS 域名；本机回环调试可用 http://127.0.0.1 或 http://localhost（可带端口）。",
+        "type": "string",
+        "default": "https://damai.fckvip.cn",
+        "maxLength": 300,
+        "placeholder": "https://damai.fckvip.cn"
+      }
+    ],
+    "events": [{ "on": "agent.status.changed" }],
+    "hooks": [{ "event": "agent.tool.before", "onError": "deny" }],
+    "statusBarItems": [
+      {
+        "id": "bridge-status",
+        "text": "云桥接",
+        "icon": "cloud",
+        "tone": "neutral",
+        "tooltip": "超级达麦云桥接"
+      }
+    ]
+  }
+}
