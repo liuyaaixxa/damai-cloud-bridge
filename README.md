@@ -1,0 +1,119 @@
+# 超级达麦云桥接（damai-cloud-bridge）
+
+Orca 桌面客户端的侧栏插件（v0.3.1）。纯客户端运行，默认直连公网云端 **https://damai.fckvip.cn**，安装后无需进入 Settings 填写地址即可开始企业账号配对与团队同步；同一台电脑可记住多个云端账号空间并一键秒切。
+
+- 仓库：https://github.com/liuyaaixxa/damai-cloud-bridge
+- 主页：https://damai.fckvip.cn
+- 许可：MIT
+
+## 功能特性
+
+- **v0.3.1 命令行安全加固与云边多机协同升级**：
+  - **统一 argv 元字符净化**：`--subject` 等人类可读文本先将半角括号转为全角并剥离一切 shell 元字符与控制字符；`--to` / `--bot` 目标引用对含空格或特殊字符的 Bot 名自动回退到纯 UUID；`--body-file` 临时路径仅含 `[A-Za-z0-9._/-]`（目录 0700、文件 0600、`finally` 必清理），正文绝不通过 `--body` 进入 argv。
+  - **一键同步云端 Bots 团队**：面板实时核对本机 Orca `bot list` 与 `~/.orca/bots/*/bot.json` 真实席位，诚实显示「本机已就位 X / 13 席」；选择本机可用引擎后经 `--chat new` 全新会话向本机引导 Bot 投递官方 `orca bot create --offer` 建席卡片并自动聚焦新会话（空白机提供 0700/0600 引导文件与一键复制指令，无死胡同）。
+  - **只读 SKILL.md 自动校验落盘**：逐项通过 slug/只读、256KiB、SHA-256、YAML frontmatter、`lstat`+`realpath` 边界与同目录原子写盘六道门禁，挂载到 `~/.orca/bots/<botDir>/skills/<slug>/SKILL.md`；绝不改写 `bot.json`、`SOUL.md` 等宿主受管文件。
+  - **动态感知新增授权店铺**：心跳与快照响应携带最新 `allowedStores`，新增店铺自动增量 bootstrap 并即时刷新右侧栏 `<select id="store">`，无需重新配对；店铺范围变更即时生效。
+  - **上线三保险自动补领（Auto-claim on Connect）**：① 启动/新配对/切账号首拉 `bootstrap_autoclaim`；② WS `sync.snapshot` 探测到 `queuedHint > 0` 触发 `reconnect_autoclaim`；③ 45s 心跳 `queuedTaskCount > 0` 兜底 `heartbeat_autoclaim`；全离线锁队任务上线后自动排空，零漏单、零人工重发。
+  - **统一本地「大麦 CEO」统筹协调器**：白名单 `execFile` 唤醒本地 `bot:大麦 CEO`（前置 `orca bot list --environment local --json` 席位探测，未就绪不吞单），`0700` 目录 + `0600 --body-file`（`finally` 物理删除）+ `<UNTRUSTED_CLOUD_TASK>` 防提示词注入隔离信封，1 秒内回传 `ceo_coordinating`，以确定性 `Idempotency-Key` 幂等上传可信 Markdown 产物并回传审批请求或 `complete`。
+  - **全租户店铺通用**：移除单店硬编码限制，任意 SaaS / 私有化店铺空间均可自动派单与协调执行。
+
+- **多账号空间记忆与一键切换**：`orca.secrets` 加密保存多个账号空间（`savedAccounts` + `activeProfileId`）——公网 SaaS、私有化 HTTPS 云端与本机回环多环境可同时并存。面板顶部「当前账号空间」下拉框与账号标签一键切换，自动断开旧连接、停止旧定时器并加载目标账号的云端地址、节点凭证与店铺状态，秒级重连上线，全程无需重输 8 位配对码。
+- **添加新账号绝不覆盖旧凭证**：登录卡片可直接编辑「目标云端地址」（默认预填 `https://damai.fckvip.cn`，可一键填入默认公网，也可手填私有化 `https://` 域名或本机回环 `http://127.0.0.1:<端口>` / `http://localhost:<端口>`，无需进入 Settings）。新空间核准后按 `${normalizedOrigin}::${nodeId}` 追加保存，同源同节点幂等更新，其他已保存账号原样保留。
+- **安全隔离**：下发给面板的状态快照只包含脱敏账号列表（`profileId`、`label`、`enterpriseName`、`cloudUrl`、`cloudPort`、`pilotStoreSlug`、`selectedStoreId`、`nodeId`），节点令牌永不下发到前端 DOM、日志或界面。
+- **0.1.0 → 0.2.0 无损自动迁移**：Worker 启动时若尚未创建 `savedAccounts`，会自动把旧版单账号 `nodeId` + `nodeToken` 及当前 `cloudUrl` / `cloudPort` / `pilotStoreSlug` 迁移为 `savedAccounts[0]`，原在线账号零丢失、免重配。
+- **移除当前账号**：已登录态点击「移除当前账号」出现面板内联二次确认条（不使用系统弹窗）；确认后仅移除当前账号，仍有其他账号则自动切至最近账号并重连，全部移除后彻底清空本机配对密钥并回到未登录卡片。
+- **当前云端常驻展示**：未登录、配对等待、已登录与多账号切换状态都会显示当前生效云端地址；存在已保存账号时连接目标严格使用当前账号的云端地址，不会被全局默认设置串台覆盖。
+- **8 位一次性配对码**：点击「登录企业账号」后，面板以内联大号等宽高对比度卡片持续展示 8 位配对码，并提供一键「复制配对码」（优先系统剪贴板，沙箱内自动降级）。
+- **明确指引**：卡片内直接提示「前往云端工作台 → 执行节点 (/pilot/nodes) 输入此 8 位配对码核准绑定」。
+- **空间与团队同步**：展示当前空间、已授权店铺、员工与岗位、技能版本、知识库授权与连接状态，并支持云端审阅入口。
+- **最小权限**：仅申请 4 项必要权限，不申请工作区、终端、历史或自动化权限。
+
+## 安装
+
+推荐从公开仓库直接安装：
+
+```bash
+orca plugin install liuyaaixxa/damai-cloud-bridge
+```
+
+首次执行会列出插件指纹、权限与授权说明。确认后再带终端打印的指纹安装：
+
+```bash
+orca plugin install liuyaaixxa/damai-cloud-bridge --approve <终端打印的ap1指纹>
+```
+
+离线环境可将本仓库下载或解压到本地目录后安装：
+
+```bash
+orca plugin install ~/damai-cloud-bridge
+orca plugin install ~/damai-cloud-bridge --approve <终端打印的ap1指纹>
+```
+
+安装目标插件标识为 `super-damai.damai-cloud-bridge`。
+
+## 使用流程
+
+1. 在 Orca 右侧边栏打开「超级达麦云桥接」面板，顶栏始终显示 **当前云端**。
+2. 首次使用：在「目标云端地址」中确认默认 `https://damai.fckvip.cn`（或改填私有化 `https://` 域名 / 本机回环 `http://127.0.0.1:<端口>`），点击 **「登录企业账号」**。面板立即显示 8 位一次性配对码并尝试打开云端配对页；即使浏览器打开被取消或暂缓，配对码卡片仍会保留。
+3. 点击 **「复制配对码」**，前往已登录的云端工作台 → 执行节点（`/pilot/nodes`），输入 8 位配对码并核准绑定。
+4. 面板自动轮询（约 5 秒）切换为已登录状态，选择店铺并点击 **「连接并同步团队」**。
+5. 需要切换空间时，在 **「当前账号空间」** 下拉框或账号标签中选中另一个已保存账号即可一键秒切，无需重输 8 位码。
+6. 需要登录新空间时，点击 **「+ 添加新账号」**，填写新的目标云端地址并生成配对码；既有账号与凭证不会被覆盖。添加态或配对等待态可随时点击 **「返回已有账号」** 取消。
+7. 需要移除当前账号时，点击 **「移除当前账号」**，在内联二次确认条中点击「确认移除」；仍有其他账号时自动切至最近账号并重连，全部移除后回到未登录卡片。
+8. 从 v0.1.0 升级无需重新配对：启动后原单账号凭证会自动迁移为 `savedAccounts[0]`。
+
+## 配置
+
+首次登录默认使用公网云端地址 `https://damai.fckvip.cn`；登录卡片内的「目标云端地址」可逐个账号填写并记住：
+
+- 公网 SaaS：保持默认 `https://damai.fckvip.cn`。
+- 私有化部署：在「目标云端地址」填入自有 `https://` 域名。
+- 本机回环调试：可使用 `http://127.0.0.1` 或 `http://localhost`（可带端口），非回环地址必须使用 HTTPS。
+- 已保存账号的运行时连接、心跳、团队同步与任务拉取严格使用该账号自己的 `cloudUrl`；全局 `cloudUrl` 仅作为首次登录与兜底默认值，不会覆盖已保存账号。
+- 留空或无效地址会在生成配对码前被拒绝；设置页 `cloudUrl` 留空时自动回落至默认公网地址。
+
+## 权限清单
+
+`orca-plugin.json` 仅声明以下 4 项最小权限：
+
+| 权限 | 用途 |
+| :--- | :--- |
+| `secrets:own` | 在本插件加密 secrets 文件中保存多个账号凭证、活动账号与持久化会话，不写入界面或日志 |
+| `settings:own` | 读取插件自身的 `cloudUrl` 设置与可选云端端口/空间标识 |
+| `notifications:show` | 展示带插件名称的桌面通知 |
+| `agent:read` | 接收 Agent 状态变化事件以恢复连接 |
+
+插件声明 `trusted-worker` 执行模式，仅向受信任云端发起出站 HTTPS 与加密 WebSocket 连接，不上传本机浏览器登录态、Cookie 或代理信息。
+
+## 目录结构
+
+```text
+.
+├── orca-plugin.json              # 插件清单
+├── tsconfig.json
+├── LICENSE
+├── README.md
+├── skills/
+│   └── damai-customer-deploy/
+│       └── SKILL.md              # 客户部署与配对交付手册
+└── src/
+    ├── worker.ts                 # 可信 Worker 入口
+    ├── panel.html                # 右侧栏面板
+    ├── profiles.ts               # 多账号模型、脱敏与迁移辅助
+    ├── edge-ceo.ts               # 本地「大麦 CEO」统筹协调器（白名单 execFile + 隔离信封 + 幂等回传）
+    ├── idempotency.ts            # 确定性 Idempotency-Key（UUID）
+    ├── *.ts / *.test.ts          # 协议客户端、安全校验与离线单测
+```
+
+## 本地校验
+
+```bash
+orca plugin validate .
+orca plugin inspect .
+orca plugin test .
+orca plugin check .
+```
+
+## 许可
+
+MIT License · Copyright (c) 2026 Super Damai
