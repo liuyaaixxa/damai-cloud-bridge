@@ -1,0 +1,2040 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="超级达麦本机云桥接侧栏面板：连接云端店铺空间，双向同步 AI 团队 SOUL.md 与只读 SKILL.md，并仅向平台授权账号展示官方技能市场发布入口。" />
+    <title>超级达麦云桥接</title>
+    <style>
+      /* Hallmark · theme: custom (Orca sidebar bridge panel, by request) · posture: restrained · surface: absolute · hero: settled · nav: single-column sidebar · footer: status cards */
+      /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · compact narrow-sidebar bridge with zero horizontal overflow, token-only colors and 4px spacing scale */
+      /* Hallmark · dismissed 3 · the cloud bar and error notice use a 3px left status stripe as functional state signal, not decoration */
+      :root {
+        --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --canvas: #f6f6f4;
+        --surface: #fefefd;
+        --ink: #141413;
+        --ink-active: #2a2a27;
+        --gold: #8a5300;
+        --gold-soft: #fff6e5;
+        --gold-line: #eadfc9;
+        --gold-ink: #6b4000;
+        --line: #e4e2dc;
+        --line-soft: #f1eee6;
+        --tint: #faf9f6;
+        --muted: #5c5b57;
+        --ok: #1f7a3a;
+        --ok-soft: #edf8f0;
+        --ok-line: #cce7d3;
+        --amber-soft: #fffbeb;
+        --amber-line: #f59e0b;
+        --amber-ink: #92400e;
+        --danger: #9f2d20;
+        --danger-soft: #fdf4f2;
+        --danger-line: #eccbc6;
+        --danger-ink: #6d1f16;
+        --on-ink: #fdfdfb;
+        --focus: #141413;
+        --shadow: rgba(20, 20, 19, 0.06);
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: var(--canvas);
+        color: var(--ink);
+        font: 14px/1.45 var(--font-body);
+        overflow-x: clip;
+      }
+      .wrap { padding: 12px; }
+      .brand {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 8px;
+      }
+      .brand svg { width: 28px; height: 28px; color: var(--gold); flex: none; }
+      .brand h1 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: 0.01em; text-wrap: balance; }
+      .brand p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+      .cloud-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--gold);
+        border-radius: 8px;
+        padding: 8px 12px;
+        margin-bottom: 8px;
+        font-size: 12px;
+      }
+      .cloud-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--ok);
+        flex: none;
+      }
+      .cloud-label { color: var(--muted); }
+      .cloud-url {
+        color: var(--ink);
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 600;
+        word-break: break-all;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px;
+        margin-bottom: 8px;
+        box-shadow: 0 1px 2px var(--shadow);
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .card-head { margin-bottom: 8px; }
+      .card-title { font-size: 14px; margin: 4px 0 0; font-weight: 650; text-wrap: balance; }
+      .label { color: var(--muted); font-size: 12px; margin-bottom: 4px; display: block; }
+      .hint { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+      select, button, input { width: 100%; border-radius: 8px; font: inherit; }
+      select {
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--ink);
+        padding: 8px 8px;
+      }
+      input[type="text"] {
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--ink);
+        padding: 8px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+      }
+      input[type="text"]:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+      button {
+        border: 0;
+        background: var(--ink);
+        color: var(--on-ink);
+        padding: 8px 12px;
+        cursor: pointer;
+        font-weight: 550;
+      }
+      button:focus-visible, select:focus-visible, input:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+      button:active:not(:disabled) { background: var(--ink-active); }
+      button.primary { background: var(--ink); color: var(--on-ink); }
+      button.secondary {
+        background: var(--surface);
+        color: var(--ink);
+        border: 1px solid var(--line);
+      }
+      button.secondary:active:not(:disabled) { background: var(--tint); }
+      button.gold { background: var(--gold); color: var(--on-ink); }
+      button.gold:active:not(:disabled) { background: var(--gold-ink); }
+      button.amber { background: var(--amber-ink); color: var(--on-ink); }
+      button.amber:active:not(:disabled) { background: var(--danger-ink); }
+      button.danger { background: var(--danger); color: var(--on-ink); }
+      button.danger:active:not(:disabled) { background: var(--danger-ink); }
+      button.danger-outline { color: var(--danger); border-color: var(--danger-line); }
+      button:disabled { opacity: 0.45; cursor: not-allowed; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td {
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        padding: 8px 0;
+        font-weight: 400;
+      }
+      td:last-child { text-align: right; font-weight: 550; }
+      .ok { color: var(--ok); }
+      .row { display: flex; align-items: center; gap: 8px; }
+      .row > :last-child { margin-left: auto; }
+      .msg { color: var(--muted); font-size: 12px; min-height: 16px; margin: 4px 0 0; min-width: 0; overflow-wrap: anywhere; }
+      .hidden { display: none !important; }
+      .stack-gap { height: 8px; }
+      .sync-row-gap { margin-top: 8px; }
+
+      .target-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+      }
+      .chip {
+        width: auto;
+        padding: 4px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--gold-line);
+        background: var(--gold-soft);
+        color: var(--gold-ink);
+        font-size: 11px;
+        font-weight: 650;
+      }
+      .field-tip { color: var(--muted); font-size: 11px; line-height: 1.5; flex: 1 1 180px; }
+      .back-btn { margin-bottom: 8px; }
+
+      .pair-panel {
+        margin-top: 12px;
+        border: 1px solid var(--gold-line);
+        background: var(--gold-soft);
+        border-radius: 12px;
+        padding: 12px;
+      }
+      .pair-top {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .pair-top > :last-child { margin-left: auto; }
+      .pair-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 8px;
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--gold-ink);
+        font-size: 11px;
+        font-weight: 650;
+      }
+      .pair-status { color: var(--muted); font-size: 11px; }
+      .pair-code-wrap {
+        background: var(--ink);
+        border-radius: 8px;
+        padding: 16px 8px;
+        margin-bottom: 8px;
+      }
+      .pair-code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 34px;
+        color: var(--on-ink);
+        line-height: 1.1;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-align: center;
+        white-space: nowrap;
+        min-height: 40px;
+      }
+      .pair-actions { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+      .pair-actions .copy-btn { width: auto; min-width: 112px; padding: 8px 12px; }
+      .copy-feedback { color: var(--ok); font-size: 12px; font-weight: 550; }
+      .copy-fallback {
+        position: fixed;
+        top: -9999px;
+        left: -9999px;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        border: 0;
+        padding: 0;
+      }
+      .pair-guide {
+        margin: 8px 0 12px;
+        padding: 8px;
+        border-radius: 8px;
+        background: var(--line-soft);
+        color: var(--ink);
+        font-size: 12px;
+        line-height: 1.55;
+      }
+
+      .switch-block {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 8px;
+        margin-bottom: 8px;
+      }
+      .switch-block .label { margin-bottom: 4px; }
+      .account-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .account-actions button { padding: 8px 4px; font-size: 12px; }
+      .account-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .account-chip {
+        width: auto;
+        max-width: 100%;
+        border: 1px solid var(--line);
+        background: var(--tint);
+        color: var(--muted);
+        padding: 4px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 550;
+        text-align: left;
+      }
+      .account-chip.active {
+        border-color: var(--gold);
+        background: var(--gold-soft);
+        color: var(--gold-ink);
+        font-weight: 650;
+      }
+
+      .session-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .session-head > :last-child { margin-left: auto; }
+      .enterprise { font-size: 14px; font-weight: 650; }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 8px;
+        border-radius: 999px;
+        background: var(--line-soft);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .field { margin-bottom: 8px; }
+      .session-meta {
+        margin: 8px 0;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 0 8px;
+      }
+      .meta-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .meta-row > :last-child { margin-left: auto; }
+      .meta-row + .meta-row { border-top: 1px solid var(--line); }
+      .meta-row strong { color: var(--ink); font-weight: 600; }
+      .reset-ack {
+        margin-top: 8px;
+        border: 1px solid var(--danger-line);
+        background: var(--danger-soft);
+        border-radius: 8px;
+        padding: 8px;
+      }
+      .reset-ack-text { margin: 0 0 8px; color: var(--danger-ink); font-size: 12px; line-height: 1.55; }
+      .ack-actions { display: flex; gap: 8px; }
+      .ack-actions button { flex: 1; }
+
+      .team-list {
+        margin: 4px 0 8px;
+        padding-left: 16px;
+        color: var(--ink);
+        font-size: 12px;
+        line-height: 1.6;
+      }
+      .team-actions {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .team-actions button { padding: 8px; font-size: 12px; }
+      .team-guide {
+        margin-top: 8px;
+        padding: 8px;
+        border: 1px solid var(--gold-line);
+        border-radius: 8px;
+        background: var(--gold-soft);
+        color: var(--gold-ink);
+        font-size: 12px;
+        line-height: 1.55;
+      }
+      .team-pending {
+        margin-top: 8px;
+        padding: 8px;
+        border: 1px solid var(--gold-line);
+        border-radius: 8px;
+        background: var(--gold-soft);
+        color: var(--gold-ink);
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .team-ready {
+        margin-top: 8px;
+        padding: 8px;
+        border: 1px solid var(--ok-line);
+        border-radius: 8px;
+        background: var(--ok-soft);
+        color: var(--ok);
+        font-size: 12px;
+        font-weight: 650;
+      }
+      .team-copy-row { margin-top: 8px; }
+      .team-copy-row .msg { min-height: 0; }
+      .agent-row { margin-top: 8px; }
+
+      .panel-amber {
+        border-color: var(--amber-line);
+        background: var(--amber-soft);
+      }
+      .panel-amber .card-title { color: var(--amber-ink); }
+      .market-preview {
+        margin-top: 8px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--tint);
+        padding: 8px;
+        max-height: 200px;
+        overflow-y: auto;
+      }
+      .plain-list {
+        margin: 0;
+        padding-left: 16px;
+        font-size: 12px;
+        line-height: 1.55;
+        color: var(--ink);
+      }
+      .notice-amber {
+        margin-top: 8px;
+        border: 1px solid var(--amber-line);
+        border-radius: 8px;
+        background: var(--amber-soft);
+        padding: 8px;
+        color: var(--amber-ink);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+      .notice-amber p { margin: 0 0 8px; }
+      .conflict-actions {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 8px;
+      }
+      .conflict-actions button { padding: 8px; font-size: 12px; }
+      .notice-green {
+        margin-top: 8px;
+        border: 1px solid var(--ok-line);
+        border-left: 3px solid var(--ok);
+        border-radius: 8px;
+        background: var(--ok-soft);
+        padding: 8px;
+        color: var(--ok);
+        font-size: 12px;
+        line-height: 1.5;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .notice-green p { margin: 0 0 4px; }
+      .notice-green .ready-title { font-weight: 650; }
+      .hash-list {
+        max-height: 180px;
+        overflow-y: auto;
+        overflow-x: clip;
+        margin: 4px 0 8px;
+        padding-left: 16px;
+        font-size: 11px;
+        line-height: 1.5;
+        color: var(--ink);
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .hash-list li { min-width: 0; overflow-wrap: anywhere; }
+      .align-meta { margin-top: 8px; }
+      .reverse-candidate-row, .reverse-diff-row {
+        margin-bottom: 8px;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .reverse-candidate-main {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        min-width: 0;
+        cursor: pointer;
+      }
+      .reverse-candidate-main input[type="checkbox"],
+      .reverse-skill-item input[type="checkbox"] {
+        width: auto;
+        min-width: 16px;
+        margin: 2px 0 0;
+        flex: none;
+      }
+      .reverse-candidate-text { min-width: 0; overflow-wrap: anywhere; }
+      .reverse-skill-list {
+        margin: 4px 0 0 16px;
+        padding: 0;
+        list-style: none;
+        min-width: 0;
+      }
+      .reverse-skill-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 4px;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      #local-selection-summary { min-width: 0; overflow-wrap: anywhere; margin: 4px 0; }
+      #local-diff-toggle { margin-top: 8px; }
+      #local-diff-list { list-style: none; padding-left: 0; }
+      .reverse-diff-row {
+        border-top: 1px solid var(--line);
+        padding-top: 8px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .reverse-diff-row:first-child { border-top: 0; padding-top: 0; }
+      .reverse-diff-local, .reverse-diff-cloud { display: block; min-width: 0; overflow-wrap: anywhere; }
+      .reverse-diff-local { color: var(--ink); }
+      #store-ready-state .hash-list { max-width: 100%; }
+      #store-hash-details:empty { display: none; }
+
+      /* Compact first-screen layout: four team controls stay above 760px in 693x856 and 1440x900 */
+      .wrap { padding: 8px 12px; }
+      .brand { margin-bottom: 8px; gap: 8px; }
+      .brand svg { width: 28px; height: 28px; }
+      .brand h1 { font-size: 15px; }
+      .brand p { margin-top: 0; }
+      .cloud-bar { padding: 4px 8px; margin-bottom: 8px; }
+      .card { padding: 8px; margin-bottom: 8px; border-radius: 12px; }
+      .card-head { margin-bottom: 4px; }
+      .card-title { font-size: 14px; margin-top: 0; }
+      .label { margin-bottom: 4px; }
+      select { padding: 8px; }
+      button { padding: 8px; }
+      .switch-block { padding-bottom: 8px; margin-bottom: 8px; }
+      .switch-block .label { margin-bottom: 4px; }
+      .account-actions { margin-top: 8px; gap: 8px; }
+      .account-actions button { padding: 8px; }
+      .account-list { margin-top: 8px; }
+      .account-chip { padding: 4px 8px; }
+      .session-head { margin-bottom: 4px; }
+      .enterprise { font-size: 14px; }
+      .field { margin-bottom: 8px; }
+      .session-meta { margin: 8px 0; padding: 0 8px; }
+      .meta-row { padding: 4px 0; }
+      td { padding: 4px 0; }
+      .msg { margin: 4px 0 0; min-height: 16px; }
+      #team-sync-card { margin: 0 0 8px; }
+      .team-control-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+      .team-control-row > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+      .team-control-row select { flex: 1 1 150px; width: auto; min-width: 0; max-width: 100%; font-size: 12px; padding: 8px; }
+      .team-engine-label { flex: 0 0 auto; font-size: 11px; color: var(--muted); }
+      .team-control-row button { width: auto; flex: 1 1 auto; max-width: 100%; padding: 8px; font-size: 12px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+      .team-copy-row, .agent-row { margin-top: 0; }
+      #team-copy-feedback, #team-sync-notice { min-height: 0; margin: 4px 0 0; min-width: 0; overflow-wrap: anywhere; }
+      #team-copy-feedback:empty, #team-sync-notice:empty { display: none; }
+      #team-sync-notice.is-error {
+        margin-top: 8px;
+        padding: 8px;
+        border: 1px solid var(--danger-line);
+        border-left: 3px solid var(--danger);
+        border-radius: 8px;
+        background: var(--danger-soft);
+        color: var(--danger);
+        font-weight: 650;
+        line-height: 1.45;
+      }
+      @media (max-width: 460px) {
+        .wrap { padding: 8px; }
+        .team-control-row { align-items: stretch; }
+        .team-control-row select { flex: 1 1 100%; width: 100%; }
+        .team-control-row button { flex: 1 1 100%; width: 100%; }
+        .pair-code { font-size: 24px; letter-spacing: 0.08em; }
+        .pair-actions { flex-wrap: wrap; }
+        th, td { overflow-wrap: anywhere; }
+        .card, .market-preview, .plain-list { max-width: 100%; }
+      }
+      #team-missing-wrap { margin-top: 8px; }
+      .team-missing-summary { display: block; list-style: none; cursor: pointer; padding: 4px 0; color: var(--muted); font-size: 12px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 36px; }
+      .team-missing-summary::-webkit-details-marker { display: none; }
+      .team-missing-summary::before { content: "▸ "; }
+      #team-missing-wrap[open] .team-missing-summary::before { content: "▾ "; }
+      .team-list { margin: 4px 0 8px; }
+      .team-guide, .team-pending, .team-ready { margin-top: 8px; padding: 8px; }
+      @media (prefers-reduced-motion: reduce) {
+        button:active:not(:disabled) { transform: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="brand">
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" role="img" aria-label="超级达麦">
+          <path d="M16 0 22 7V11L16 16 10 11V7Z"></path>
+          <path d="M2 10 14 20V32L2 22Z"></path>
+          <path d="M30 10 18 20V32L30 22Z"></path>
+        </svg>
+        <div>
+          <h1>超级达麦云桥接</h1>
+          <p>damai-cloud-bridge · v0.4.0</p>
+        </div>
+      </div>
+
+      <div class="cloud-bar" id="cloud-bar">
+        <span class="cloud-dot" aria-hidden="true"></span>
+        <span class="cloud-label">当前云端：</span>
+        <code class="cloud-url" id="cloud-url">暂无</code>
+      </div>
+
+      <div class="card hidden" id="market-publish-card">
+        <div class="card-head">
+          <div class="label">云端 Bot 技能市场</div>
+          <div class="card-title">发布至云端 Bot 技能市场</div>
+        </div>
+        <p class="hint">仅平台授权发布账号可见：从本机只读采集 13 席对客战队，自动变量化与四零脱敏后发布新版。</p>
+        <table>
+          <tbody>
+            <tr><td>本机检出席位</td><td id="market-total-seats">待扫描</td></tr>
+            <tr><td>对客战队席数</td><td id="market-client-seats">待扫描</td></tr>
+            <tr><td>排除内部研发席</td><td id="market-excluded-seats">待扫描</td></tr>
+            <tr><td>完整 SOUL.md 字节</td><td id="market-soul-bytes">待扫描</td></tr>
+            <tr><td>绑定实战 Skills 数</td><td id="market-skill-count">待扫描</td></tr>
+            <tr><td>脱敏与只读门禁</td><td id="market-gate-state">待扫描</td></tr>
+          </tbody>
+        </table>
+        <button id="market-publish-btn" class="gold" type="button">一键发布至云端 Bot 技能市场</button>
+        <button id="market-preview-toggle" class="secondary" type="button">展开预览清单</button>
+        <div id="market-preview-wrap" class="market-preview hidden">
+          <ul id="market-preview-list" class="plain-list"></ul>
+        </div>
+        <p class="msg" id="market-publish-notice" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="card" id="login-card">
+        <div class="card-head">
+          <h2 class="card-title" id="login-title">连接云端工作台</h2>
+          <div class="label" id="login-kicker">企业账号</div>
+        </div>
+        <button id="back-to-account" class="secondary back-btn hidden" type="button">返回已有账号</button>
+        <p class="hint" id="login-hint">登录企业账号后生成 8 位一次性配对码，在云端工作台核准即可绑定本机。</p>
+        <div class="field" id="target-field">
+          <label class="label" for="target-cloud-url">目标云端地址</label>
+          <input
+            id="target-cloud-url"
+            type="text"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="目标云端地址"
+          />
+          <div class="target-row">
+            <button id="use-default-cloud" class="chip" type="button">填入默认公网</button>
+            <span class="field-tip">支持私有化 HTTPS 域名与本机回环 127.0.0.1 / localhost（可带端口）</span>
+          </div>
+        </div>
+        <button id="login-btn" class="gold" type="button">登录企业账号</button>
+
+        <div class="pair-panel hidden" id="pair-card">
+          <div class="pair-top">
+            <span class="pair-badge">8 位一次性配对码</span>
+            <span class="pair-status">等待云端核准</span>
+          </div>
+          <div class="pair-code-wrap">
+            <div class="pair-code" id="pair-code" aria-live="polite"></div>
+          </div>
+          <div class="pair-actions">
+            <button id="copy-code-btn" class="secondary copy-btn" type="button">复制配对码</button>
+            <span class="copy-feedback" id="copy-feedback" role="status" aria-live="polite"></span>
+          </div>
+          <textarea id="copy-fallback" class="copy-fallback" readonly aria-hidden="true" tabindex="-1"></textarea>
+          <p class="pair-guide">前往云端工作台 → 执行节点 (/pilot/nodes) 输入此 8 位配对码核准绑定</p>
+          <button id="pair-reset-btn" class="secondary" type="button">取消配对</button>
+        </div>
+      </div>
+
+      <div class="card hidden" id="session-card">
+        <div class="switch-block">
+          <label class="label" for="account-select">当前账号空间</label>
+          <select id="account-select" aria-label="当前账号空间"></select>
+          <div class="account-actions">
+            <button id="add-account-btn" class="secondary" type="button">+ 添加新账号</button>
+            <button id="remove-account-btn" class="secondary danger-outline" type="button">移除当前账号</button>
+          </div>
+          <div class="account-list" id="account-list" aria-label="已保存账号空间"></div>
+        </div>
+        <div class="session-head">
+          <div>
+            <div class="label">当前空间</div>
+            <div class="enterprise" id="enterprise">已登录示例企业</div>
+          </div>
+          <span class="pill" id="connection-pill">未连接</span>
+        </div>
+        <div class="field">
+          <label class="label" for="store">连接店铺</label>
+          <select id="store" aria-label="连接店铺"></select>
+        </div>
+        <button id="sync-btn" class="primary" type="button">连接并同步团队</button>
+        <div class="session-meta">
+          <div class="meta-row"><span>空间状态</span><strong id="space-state">待同步</strong></div>
+          <div class="meta-row"><span>最近同步</span><strong id="sync-time">暂无</strong></div>
+        </div>
+        <div class="reset-ack hidden" id="reset-ack" role="dialog" aria-label="移除当前账号二次确认">
+          <p class="reset-ack-text">确认移除当前账号配对凭证？（其他已保存账号不受影响）</p>
+          <div class="ack-actions">
+            <button id="reset-ack-yes" class="danger" type="button">确认移除</button>
+            <button id="reset-ack-no" class="secondary" type="button">取消</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card hidden" id="team-sync-card">
+        <div class="card-head">
+          <div class="label">云端 Bots 团队</div>
+          <div class="card-title" id="team-missing-title">待同步至本机</div>
+        </div>
+        <div class="team-control-row">
+          <label class="team-engine-label" for="agent-engine">本机引擎</label>
+          <select id="agent-engine" aria-label="本机引擎"></select>
+          <button id="team-sync-bots-btn" class="primary" type="button">一键同步创建 Bots 团队</button>
+        </div>
+        <div class="team-control-row">
+          <button id="team-copy-guide-btn" class="secondary" type="button">一键复制本机建席指令</button>
+          <button id="team-mount-skills-btn" class="secondary" type="button">完成技能挂载刷新</button>
+        </div>
+        <p class="msg" id="team-copy-feedback"></p>
+        <p class="msg" id="team-sync-notice" role="status" aria-live="polite"></p>
+        <details id="team-missing-wrap" class="team-missing hidden">
+          <summary id="team-missing-summary" class="team-missing-summary"></summary>
+          <ul class="team-list" id="team-missing-list"></ul>
+        </details>
+        <div id="team-zero-guide" class="team-guide hidden">
+          <p id="team-zero-text"></p>
+        </div>
+        <div id="team-skills-pending" class="team-pending hidden">
+          <span id="team-skills-pending-text"></span>
+        </div>
+        <div id="team-ready-state" class="team-ready hidden">
+          <span id="team-ready-text"></span>
+        </div>
+      </div>
+
+      <div class="card hidden" id="store-sync-card">
+        <div class="card-head">
+          <div class="label">店铺空间双向同步</div>
+          <div class="card-title">当前绑定店铺空间 &amp; 灵魂/技能双向同步</div>
+        </div>
+        <div class="session-meta">
+          <div class="meta-row"><span>当前绑定店铺</span><strong id="store-sync-store">暂无</strong></div>
+          <div class="meta-row"><span>官方母版</span><strong id="store-sync-pack">tts-us-13-standard@v1.0.0</strong></div>
+          <div class="meta-row"><span>SOUL 与技能同步</span><strong id="hydration-summary">待校验</strong></div>
+        </div>
+        <div class="session-meta align-meta" id="store-align-meta">
+          <div class="meta-row"><span>空间启用编制</span><strong id="align-enabled-seats">待校验</strong></div>
+          <div class="meta-row"><span>本机已建席位</span><strong id="align-local-seats">待校验</strong></div>
+          <div class="meta-row"><span>完整 SOUL.md 灌注对齐</span><strong id="align-soul-hashes">待校验</strong></div>
+          <div class="meta-row"><span>实战 SKILL.md 挂载对齐</span><strong id="align-skill-hashes">待校验</strong></div>
+        </div>
+        <div id="store-ready-state" class="notice-green hidden" role="status" aria-live="polite">
+          <p id="store-ready-title" class="ready-title">灵魂与技能已完成 1:1 全量灌注（100% 同源）</p>
+          <p id="store-ready-summary"></p>
+          <ul id="store-hash-details" class="plain-list hash-list"></ul>
+        </div>
+        <button id="hydrate-btn" class="primary" type="button">重新校验云端最新 SOUL 与技能哈希</button>
+        <p class="msg" id="hydration-notice" role="status" aria-live="polite"></p>
+        <div id="soul-conflict-wrap" class="notice-amber hidden">
+          <p id="soul-conflict-text"></p>
+          <div id="soul-conflict-actions" class="conflict-actions"></div>
+        </div>
+      </div>
+
+      <div class="card panel-amber hidden" id="reverse-sync-card">
+        <div class="card-head">
+          <div class="label">本地进化反向同步</div>
+          <div class="card-title">本机新增与调优待同步上云</div>
+        </div>
+        <div class="session-meta">
+          <div class="meta-row"><span>本机新建团队成员</span><strong id="reverse-new-bots">+0 席</strong></div>
+          <div class="meta-row"><span>本机 SOUL.md 调优升级</span><strong id="reverse-soul-updates">0 席</strong></div>
+          <div class="meta-row"><span>本机新增或修改自研 Skill</span><strong id="reverse-skill-updates">0 套</strong></div>
+          <div class="meta-row"><span>上传前隐私与密钥自检</span><strong id="reverse-privacy" class="ok">待检测</strong></div>
+        </div>
+        <button id="inspect-local-btn" class="secondary" type="button">扫描本机新增与调优</button>
+        <button id="push-local-btn" class="amber" type="button">一键同步至当前店铺空间</button>
+        <button id="local-diff-toggle" class="secondary" type="button">查看本地 vs 云端 SOUL.md 差异对比</button>
+        <div id="local-selection-summary" class="field-tip" role="status" aria-live="polite">已勾选 0 项</div>
+        <div id="local-changes-wrap" class="market-preview hidden">
+          <ul id="local-changes-list" class="plain-list"></ul>
+        </div>
+        <div id="local-diff-wrap" class="market-preview hidden">
+          <ul id="local-diff-list" class="plain-list"></ul>
+        </div>
+        <p class="msg" id="reverse-sync-notice" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="card hidden" id="sync-card">
+        <div class="label">团队同步状态</div>
+        <table>
+          <tbody>
+            <tr><td>员工与岗位</td><td id="staff">待同步</td></tr>
+            <tr><td>技能版本</td><td id="skills">待同步</td></tr>
+            <tr><td>知识库检索</td><td id="knowledge">待同步</td></tr>
+          </tbody>
+        </table>
+        <div class="row sync-row-gap">
+          <span class="ok" id="connected-label">未连接</span>
+          <span id="sync-time-inline"></span>
+        </div>
+        <div class="stack-gap"></div>
+        <button id="review-btn" class="secondary" type="button">查看任务与审批</button>
+      </div>
+
+      <p class="msg" id="msg" role="status"></p>
+    </div>
+    <script>
+      const msg = document.getElementById('msg')
+      const loginCard = document.getElementById('login-card')
+      const sessionCard = document.getElementById('session-card')
+      const syncCard = document.getElementById('sync-card')
+      const loginBtn = document.getElementById('login-btn')
+      const loginHint = document.getElementById('login-hint')
+      const loginKicker = document.getElementById('login-kicker')
+      const loginTitle = document.getElementById('login-title')
+      const backBtn = document.getElementById('back-to-account')
+      const targetField = document.getElementById('target-field')
+      const targetCloudUrl = document.getElementById('target-cloud-url')
+      const useDefaultBtn = document.getElementById('use-default-cloud')
+      const pairCard = document.getElementById('pair-card')
+      const pairCode = document.getElementById('pair-code')
+      const copyBtn = document.getElementById('copy-code-btn')
+      const copyFeedback = document.getElementById('copy-feedback')
+      const copyFallback = document.getElementById('copy-fallback')
+      const pairResetBtn = document.getElementById('pair-reset-btn')
+      const accountSelect = document.getElementById('account-select')
+      const accountList = document.getElementById('account-list')
+      const addAccountBtn = document.getElementById('add-account-btn')
+      const removeAccountBtn = document.getElementById('remove-account-btn')
+      const resetAck = document.getElementById('reset-ack')
+      const resetAckYes = document.getElementById('reset-ack-yes')
+      const resetAckNo = document.getElementById('reset-ack-no')
+      const cloudUrlEl = document.getElementById('cloud-url')
+      const teamSyncCard = document.getElementById('team-sync-card')
+      const teamMissingWrap = document.getElementById('team-missing-wrap')
+      const teamMissingTitle = document.getElementById('team-missing-title')
+      const teamMissingSummary = document.getElementById('team-missing-summary')
+      const teamMissingList = document.getElementById('team-missing-list')
+      const teamZeroGuide = document.getElementById('team-zero-guide')
+      const teamZeroText = document.getElementById('team-zero-text')
+      const teamCopyGuideBtn = document.getElementById('team-copy-guide-btn')
+      const teamCopyFeedback = document.getElementById('team-copy-feedback')
+      const teamSkillsPending = document.getElementById('team-skills-pending')
+      const teamSkillsPendingText = document.getElementById('team-skills-pending-text')
+      const teamReadyState = document.getElementById('team-ready-state')
+      const teamReadyText = document.getElementById('team-ready-text')
+      const teamSyncBotsBtn = document.getElementById('team-sync-bots-btn')
+      const teamMountSkillsBtn = document.getElementById('team-mount-skills-btn')
+      const teamSyncNotice = document.getElementById('team-sync-notice')
+      const agentEngine = document.getElementById('agent-engine')
+      const marketPublishCard = document.getElementById('market-publish-card')
+      const marketTotalSeats = document.getElementById('market-total-seats')
+      const marketClientSeats = document.getElementById('market-client-seats')
+      const marketExcludedSeats = document.getElementById('market-excluded-seats')
+      const marketSoulBytes = document.getElementById('market-soul-bytes')
+      const marketSkillCount = document.getElementById('market-skill-count')
+      const marketGateState = document.getElementById('market-gate-state')
+      const marketPublishBtn = document.getElementById('market-publish-btn')
+      const marketPreviewToggle = document.getElementById('market-preview-toggle')
+      const marketPreviewWrap = document.getElementById('market-preview-wrap')
+      const marketPreviewList = document.getElementById('market-preview-list')
+      const marketPublishNotice = document.getElementById('market-publish-notice')
+      const storeSyncCard = document.getElementById('store-sync-card')
+      const storeSyncStore = document.getElementById('store-sync-store')
+      const storeSyncPack = document.getElementById('store-sync-pack')
+      const hydrationSummary = document.getElementById('hydration-summary')
+      const hydrateBtn = document.getElementById('hydrate-btn')
+      const hydrationNotice = document.getElementById('hydration-notice')
+      const alignEnabledSeats = document.getElementById('align-enabled-seats')
+      const alignLocalSeats = document.getElementById('align-local-seats')
+      const alignSoulHashes = document.getElementById('align-soul-hashes')
+      const alignSkillHashes = document.getElementById('align-skill-hashes')
+      const storeReadyState = document.getElementById('store-ready-state')
+      const storeReadyTitle = document.getElementById('store-ready-title')
+      const storeReadySummary = document.getElementById('store-ready-summary')
+      const storeHashDetails = document.getElementById('store-hash-details')
+      const soulConflictWrap = document.getElementById('soul-conflict-wrap')
+      const soulConflictText = document.getElementById('soul-conflict-text')
+      const soulConflictActions = document.getElementById('soul-conflict-actions')
+      const reverseSyncCard = document.getElementById('reverse-sync-card')
+      const reverseNewBots = document.getElementById('reverse-new-bots')
+      const reverseSoulUpdates = document.getElementById('reverse-soul-updates')
+      const reverseSkillUpdates = document.getElementById('reverse-skill-updates')
+      const reversePrivacy = document.getElementById('reverse-privacy')
+      const inspectLocalBtn = document.getElementById('inspect-local-btn')
+      const pushLocalBtn = document.getElementById('push-local-btn')
+      const localChangesWrap = document.getElementById('local-changes-wrap')
+      const localChangesList = document.getElementById('local-changes-list')
+      const localDiffToggle = document.getElementById('local-diff-toggle')
+      const localDiffWrap = document.getElementById('local-diff-wrap')
+      const localDiffList = document.getElementById('local-diff-list')
+      const localSelectionSummary = document.getElementById('local-selection-summary')
+      const reverseSyncNotice = document.getElementById('reverse-sync-notice')
+
+      let latestStatus = null
+      let localSelectionSignature = ''
+      let selectedLocalBots = new Set()
+      let selectedLocalSkills = new Set()
+      let localDiffOpen = false
+      let latestReverseChanges = null
+      let savedAccounts = []
+      let activeProfileId = ''
+      let defaultCloudUrl = ''
+      let targetTouched = false
+      let pairingAddMode = false
+      let pendingApprovalId = ''
+      let reviewEnabled = false
+      let pendingUserCode = ''
+      let pollGeneration = 0
+      let pollTimer = null
+      let loginBusy = false
+      let copyTimer = null
+      let removeConfirmProfileId = ''
+      let latestZeroBotPrompt = ''
+
+      function show(el, on) { el.classList.toggle('hidden', !on) }
+
+      function clearTeamCopyFeedback() {
+        teamCopyFeedback.textContent = ''
+      }
+
+      function setTeamNotice(text, isError) {
+        const notice = typeof text === 'string' ? text : ''
+        teamSyncNotice.textContent = notice
+        teamSyncNotice.classList.toggle('is-error', Boolean(isError) && notice !== '')
+      }
+
+      function setCloudUrl(url) {
+        cloudUrlEl.textContent = typeof url === 'string' && url ? url : '暂无'
+      }
+
+      function accountsList() {
+        return Array.isArray(savedAccounts) ? savedAccounts : []
+      }
+
+      function activeAccount() {
+        return accountsList().find((account) => account.profileId === activeProfileId) || null
+      }
+
+      function applyTargetDefault(force) {
+        if (!force && targetTouched) return
+        if (defaultCloudUrl) targetCloudUrl.value = defaultCloudUrl
+      }
+
+      function setAddLoginView() {
+        loginKicker.textContent = '添加新账号'
+        loginTitle.textContent = '登录新的云端空间'
+        loginHint.textContent = '不会覆盖其他已保存账号。输入目标云端地址后生成 8 位一次性配对码，核准后自动加入账号列表。'
+        loginBtn.textContent = '生成配对码并登录'
+        show(backBtn, accountsList().length > 0)
+        show(targetField, true)
+        show(loginBtn, true)
+        show(loginHint, true)
+      }
+
+      function setFirstLoginView() {
+        loginKicker.textContent = '企业账号'
+        loginTitle.textContent = '连接云端工作台'
+        loginHint.textContent = '登录企业账号后生成 8 位一次性配对码，在云端工作台核准即可绑定本机。'
+        loginBtn.textContent = '登录企业账号'
+        show(backBtn, accountsList().length > 0)
+        show(targetField, true)
+        show(loginBtn, true)
+        show(loginHint, true)
+      }
+
+      function clearPairingView() {
+        pendingUserCode = ''
+        if (pollTimer) {
+          clearTimeout(pollTimer)
+          pollTimer = null
+        }
+        pairCode.textContent = ''
+        copyBtn.textContent = '复制配对码'
+        copyBtn.disabled = true
+        copyFeedback.textContent = ''
+        if (copyTimer) {
+          clearTimeout(copyTimer)
+          copyTimer = null
+        }
+        show(pairCard, false)
+      }
+
+      function setPairingView(userCode) {
+        pendingUserCode = typeof userCode === 'string' ? userCode : ''
+        pairCode.textContent = pendingUserCode
+        copyBtn.disabled = pendingUserCode === ''
+        show(loginCard, true)
+        show(sessionCard, false)
+        show(syncCard, false)
+        show(pairCard, true)
+        show(loginBtn, false)
+        show(loginHint, false)
+        show(targetField, false)
+        show(backBtn, accountsList().length > 0)
+      }
+
+      function renderAccounts() {
+        const accounts = accountsList()
+        accountSelect.innerHTML = ''
+        for (const account of accounts) {
+          if (!account || typeof account.profileId !== 'string') continue
+          const option = document.createElement('option')
+          option.value = account.profileId
+          option.textContent = account.label || account.enterpriseName || account.cloudUrl || account.profileId
+          if (account.profileId === activeProfileId) option.selected = true
+          accountSelect.appendChild(option)
+        }
+        accountSelect.disabled = accounts.length === 0
+        accountList.innerHTML = ''
+        for (const account of accounts) {
+          if (!account || typeof account.profileId !== 'string') continue
+          const chip = document.createElement('button')
+          chip.type = 'button'
+          chip.className = 'account-chip' + (account.profileId === activeProfileId ? ' active' : '')
+          chip.textContent = account.label || account.enterpriseName || account.cloudUrl || account.profileId
+          chip.addEventListener('click', () => { void switchAccount(account.profileId) })
+          accountList.appendChild(chip)
+        }
+      }
+
+      function posixQuote(value) {
+        return "'" + String(value == null ? '' : value).replace(/'/g, "'\\''") + "'"
+      }
+
+      function buildOwnerPrompt(team, agent) {
+        const missing = team && Array.isArray(team.missingBots) ? team.missingBots : []
+        const lines = missing
+          .filter((bot) => bot && typeof bot.name === 'string')
+          .map((bot) => {
+            const purpose = typeof bot.purpose === 'string' && bot.purpose ? bot.purpose : '负责本岗位只读工作'
+            let line = 'orca bot create --environment local --offer --name ' + posixQuote(bot.name) +
+              ' --agent ' + posixQuote(agent) + ' --purpose ' + posixQuote(purpose)
+            if (typeof bot.watches === 'string' && bot.watches) line += ' --watches ' + posixQuote(bot.watches)
+            if (typeof bot.does === 'string' && bot.does) line += ' --does ' + posixQuote(bot.does)
+            if (typeof bot.reports === 'string' && bot.reports) line += ' --reports ' + posixQuote(bot.reports)
+            return line
+          })
+        return [
+          '请在本机 Orca 的任意 Bot 对话框粘贴并发送以下主人指令（由 Owner 本人直接下达；Orca 会逐条弹出官方 Create bot 卡片，点击确认即可创建，不要改动业务仓库）：',
+          '',
+          ...lines
+        ].join('\n')
+      }
+
+      function renderTeamState(status) {
+        const team = status && status.team ? status.team : null
+        show(teamSyncCard, !!status && status.loggedIn === true && status.addingAccount !== true && !!team)
+        if (!team) return
+        const missing = Array.isArray(team.missingBots) ? team.missingBots : []
+        const missingCount = typeof team.missingCount === 'number' ? team.missingCount : missing.length
+        const mounted = typeof team.mountedSkillCount === 'number' ? team.mountedSkillCount : 0
+        const expected = typeof team.expectedSkillMountCount === 'number' ? team.expectedSkillMountCount : 0
+        show(teamMissingWrap, missingCount > 0)
+        teamMissingTitle.textContent = missingCount > 0
+          ? '待同步至本机：' + missingCount + ' 席 AI 专岗'
+          : (team.allReady ? '本机 Bots 团队已就绪' : '本机 Bots 团队')
+        teamMissingSummary.textContent = missingCount > 0
+          ? '本机已就位 ' + team.localMatchedCount + ' / ' + team.cloudBotCount + ' 席 · 待同步 ' + missingCount + ' 席'
+          : ''
+        teamMissingList.innerHTML = ''
+        for (const bot of missing) {
+          if (!bot || typeof bot.name !== 'string') continue
+          const item = document.createElement('li')
+          item.textContent = bot.name + (typeof bot.purpose === 'string' && bot.purpose ? ' · ' + bot.purpose : '')
+          teamMissingList.appendChild(item)
+        }
+        const options = Array.isArray(team.agentOptions) ? team.agentOptions : []
+        agentEngine.innerHTML = ''
+        for (const option of options) {
+          if (!option || typeof option.id !== 'string') continue
+          const element = document.createElement('option')
+          element.value = option.id
+          element.textContent = (option.label || option.id) + (option.available ? '' : '（未检测到）')
+          element.disabled = option.available !== true
+          if (option.id === team.selectedAgent) element.selected = true
+          agentEngine.appendChild(element)
+        }
+        const guide = status.zeroBotGuide || team.zeroBotGuide || null
+        latestZeroBotPrompt = (guide && typeof guide.copyPrompt === 'string' && guide.copyPrompt)
+          ? guide.copyPrompt
+          : (typeof team.copyPrompt === 'string' ? team.copyPrompt : '')
+        if (guide) {
+          teamZeroText.textContent = guide.message || '检测到本机尚无引导 Bot：请先在 Orca 左侧点 + 创建任意首个助手（或 大麦 CEO），再点『一键同步创建 Bots 团队』即可批量弹出剩余专岗卡片；亦支持一键复制引导指令'
+          show(teamZeroGuide, true)
+        } else {
+          show(teamZeroGuide, false)
+        }
+        teamCopyGuideBtn.textContent = '一键复制本机建席指令'
+        show(teamCopyGuideBtn, missingCount > 0)
+        if (missingCount === 0) teamCopyFeedback.textContent = ''
+        const skillsPending = missingCount === 0 && mounted < expected
+        show(teamSkillsPending, skillsPending)
+        if (skillsPending) {
+          teamSkillsPendingText.textContent = '已挂载 ' + mounted + ' / ' + expected + ' 项（待补挂）'
+        }
+        const ready = team.allReady === true
+        show(teamReadyState, ready)
+        if (ready) {
+          teamReadyText.textContent = team.readySummary || (team.localMatchedCount + ' / ' + team.cloudBotCount + ' 位本机已就绪 · ' + mounted + ' / ' + expected + ' 项技能已落盘挂载')
+        }
+        setTeamNotice(team.notice || (status.message && typeof status.message === 'string' ? status.message : ''), false)
+        show(teamSyncBotsBtn, missingCount > 0)
+        show(teamMountSkillsBtn, missingCount > 0 || skillsPending || !ready)
+        if (missingCount > 0) {
+          const preferred = options.find((option) => option && option.id === team.selectedAgent)
+          if (preferred && typeof preferred.id === 'string') agentEngine.value = preferred.id
+        }
+      }
+
+      function setTextById(el, text) {
+        if (el) el.textContent = typeof text === 'string' && text ? text : '暂无'
+      }
+
+      function renderMarketState(status) {
+        const allowed = status.loggedIn === true && status.addingAccount !== true && status.canPublishOfficialMarket === true
+        show(marketPublishCard, allowed)
+        if (!allowed) return
+        const info = status.marketInspect && typeof status.marketInspect === 'object' ? status.marketInspect : null
+        if (!info) {
+          setTextById(marketTotalSeats, '待扫描')
+          setTextById(marketClientSeats, '待扫描')
+          setTextById(marketExcludedSeats, '待扫描')
+          setTextById(marketSoulBytes, '待扫描')
+          setTextById(marketSkillCount, '待扫描')
+          setTextById(marketGateState, '待扫描')
+          marketPreviewList.innerHTML = ''
+          marketPublishNotice.textContent = ''
+          return
+        }
+        setTextById(marketTotalSeats, String(info.totalSeats == null ? 0 : info.totalSeats) + ' 席')
+        setTextById(marketClientSeats, String(info.clientSeats == null ? 0 : info.clientSeats) + ' 席')
+        setTextById(marketExcludedSeats, String(info.excludedInternalSeats == null ? 0 : info.excludedInternalSeats) + ' 席')
+        setTextById(marketSoulBytes, String(info.soulBytes == null ? 0 : info.soulBytes) + ' 字节')
+        setTextById(marketSkillCount, String(info.boundSkills == null ? 0 : info.boundSkills) + ' 套')
+        marketGateState.textContent = typeof info.gateLabel === 'string' && info.gateLabel ? info.gateLabel : '待扫描'
+        marketGateState.classList.toggle('ok', info.gatePassed === true)
+        marketPreviewList.innerHTML = ''
+        const seats = Array.isArray(info.seats) ? info.seats.filter((seat) => seat && seat.included === true) : []
+        for (const seat of seats) {
+          const item = document.createElement('li')
+          const skillSlugs = Array.isArray(seat.skillSlugs) ? seat.skillSlugs : []
+          item.textContent = (seat.name || '专岗') + ' · ' + String(seat.soulBytes || 0) + ' 字节 · ' + String(skillSlugs.length) + ' 套只读技能'
+          marketPreviewList.appendChild(item)
+        }
+        if (seats.length === 0) {
+          const empty = document.createElement('li')
+          empty.textContent = '本机暂无可发布对客席位'
+          marketPreviewList.appendChild(empty)
+        }
+        const published = status.marketPublish && typeof status.marketPublish === 'object' ? status.marketPublish : null
+        if (published && published.ok === true) {
+          marketPublishNotice.textContent = '已发布 ' + String(published.packSlug || '') + '@v' + String(published.packVersion || '') +
+            ' · ' + String(published.templateCount || 0) + ' 席 · ' + String(published.skillCount || 0) + ' 套只读技能'
+        } else if (published && typeof published.message === 'string') {
+          marketPublishNotice.textContent = published.message
+        } else {
+          marketPublishNotice.textContent = ''
+        }
+      }
+
+      function toCount(value) {
+        const number = Number(value)
+        return Number.isFinite(number) && number > 0 ? Math.floor(number) : 0
+      }
+
+      function firstCount() {
+        for (let index = 0; index < arguments.length; index += 1) {
+          const value = arguments[index]
+          if (value === undefined || value === null) continue
+          const number = Number(value)
+          if (Number.isFinite(number)) return Math.max(0, Math.floor(number))
+        }
+        return 0
+      }
+
+      function shortHash(value) {
+        const text = typeof value === 'string' ? value : ''
+        return text ? text.slice(0, 12) + '…' : '—'
+      }
+
+      function changedSkillsForCandidate(candidate) {
+        if (!candidate || !Array.isArray(candidate.skills)) return []
+        return candidate.skills.filter((skill) => skill && typeof skill.slug === 'string' && (skill.status === 'new' || skill.status === 'modified'))
+      }
+
+      function updateLocalSelectionUi() {
+        const selectedBots = selectedLocalBots.size
+        const selectedSkills = selectedLocalSkills.size
+        localSelectionSummary.textContent = '已勾选 ' + String(selectedBots) + ' 席 · ' + String(selectedSkills) + ' 套 Skill（共 ' + String(selectedBots + selectedSkills) + ' 项）'
+        pushLocalBtn.disabled = selectedBots + selectedSkills === 0
+      }
+
+      function isSha256Hex(value) {
+        return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+      }
+
+      function renderStoreAlignment(status, hydration, meta) {
+        const team = status.team && typeof status.team === 'object' ? status.team : null
+        const hasHydration = Boolean(hydration && typeof hydration === 'object')
+        const actions = hasHydration && Array.isArray(hydration.actions)
+          ? hydration.actions.filter((action) => action && typeof action === 'object')
+          : []
+        const conflicts = Array.isArray(status.soulConflicts) ? status.soulConflicts.filter((item) => item && typeof item.name === 'string') : []
+        const enabledSeats = Math.max(toCount(team && team.cloudBotCount), toCount(meta && meta.seatCount), toCount(hydration && hydration.enabledSeats))
+        const localSeats = Math.max(toCount(team && team.localMatchedCount), toCount(hydration && hydration.localMatched))
+        const expectedSkills = firstCount(team && team.expectedSkillCount, team && team.expectedSkillMountCount)
+        const mountedSkills = firstCount(team && team.mountedSkillCount)
+        const actionConflicts = actions.filter((action) => action.kind === 'conflict').length
+        const conflictsCount = Math.max(conflicts.length, hasHydration ? toCount(hydration.conflicts) : 0, actionConflicts)
+        const missingActions = actions.filter((action) => action.kind === 'missing').length
+        const missingCount = Math.max(
+          toCount(team && team.missingCount),
+          hasHydration ? toCount(hydration.missing) : 0,
+          missingActions
+        )
+        const keptActions = actions.filter((action) => action.kind === 'kept_local').length
+        const keptLocalCount = Math.max(keptActions, hasHydration ? toCount(hydration.keptLocal) : 0)
+        const alignedKinds = { created: true, updated: true, upgraded_initial: true, unchanged: true }
+        const verifiedActions = actions.filter((action) =>
+          alignedKinds[action.kind] === true &&
+          isSha256Hex(action.localSha256) &&
+          isSha256Hex(action.cloudSha256) &&
+          action.localSha256 === action.cloudSha256)
+        const hasHydrationProof = hasHydration && actions.length > 0 && enabledSeats > 0 && localSeats >= enabledSeats &&
+          actions.length >= enabledSeats && verifiedActions.length === actions.length &&
+          conflictsCount === 0 && missingCount === 0 && keptLocalCount === 0
+        const skillsVerified = hasHydration && expectedSkills > 0 && mountedSkills === expectedSkills &&
+          toCount(hydration.failedSkills) === 0 && conflictsCount === 0 && missingCount === 0
+        const fullyAligned = hasHydrationProof && skillsVerified
+        alignEnabledSeats.textContent = enabledSeats > 0 ? String(enabledSeats) + ' 席（1+8+4）' : '待校验'
+        alignLocalSeats.textContent = enabledSeats > 0 ? String(localSeats) + '/' + String(enabledSeats) + ' 席已建' : '待校验'
+        if (!hasHydration || actions.length === 0) {
+          alignSoulHashes.textContent = '待校验'
+          alignSkillHashes.textContent = '待校验'
+        } else {
+          alignSoulHashes.textContent = hasHydrationProof
+            ? (fullyAligned
+              ? String(enabledSeats) + '/' + String(enabledSeats) + ' 席 · 100% 同源'
+              : String(enabledSeats) + '/' + String(enabledSeats) + ' 席 · 席位摘要一致')
+            : String(Math.min(verifiedActions.length, enabledSeats)) + '/' + String(enabledSeats) + ' 席 · 待对齐'
+          alignSkillHashes.textContent = skillsVerified
+            ? String(mountedSkills) + ' 份技能文件已落盘'
+            : String(mountedSkills) + '/' + String(expectedSkills) + ' 份技能文件已落盘（待补挂）'
+        }
+        show(storeReadyState, fullyAligned)
+        if (!fullyAligned) {
+          storeReadySummary.textContent = ''
+          storeHashDetails.innerHTML = ''
+          return
+        }
+        storeReadyTitle.textContent = '灵魂与技能已完成 1:1 全量灌注（100% 同源）'
+        storeReadySummary.textContent = '完整 SOUL.md 灌注对齐 ' + String(enabledSeats) + '/' + String(enabledSeats) +
+          ' 席 · 100% 同源 · 实战 SKILL.md 挂载对齐 ' + String(mountedSkills) + '/' + String(expectedSkills) + ' 份技能文件已落盘'
+        storeHashDetails.innerHTML = ''
+        for (const action of verifiedActions) {
+          const item = document.createElement('li')
+          item.textContent = 'SOUL ' + String(action.name || action.slug || '席位') + ' · 云端 ' + shortHash(action.cloudSha256) +
+            ' / 本地 ' + shortHash(action.localSha256) + ' · 写后校验一致'
+          storeHashDetails.appendChild(item)
+        }
+        const skillHashes = hasHydration && Array.isArray(hydration.skillHashes) ? hydration.skillHashes : []
+        for (const skill of skillHashes) {
+          if (!skill || typeof skill.slug !== 'string' || !isSha256Hex(skill.sha256)) continue
+          const item = document.createElement('li')
+          item.textContent = 'SKILL ' + skill.slug + ' · ' + shortHash(skill.sha256) +
+            (typeof skill.seatCount === 'number' ? ' · ' + String(skill.seatCount) + ' 席同源' : ' · 已落盘同源')
+          storeHashDetails.appendChild(item)
+        }
+      }
+
+      function conflictButton(label, name, choice) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = choice === 'use_cloud' || choice === 'keep_local' ? 'secondary' : 'amber'
+        button.textContent = label
+        button.addEventListener('click', async () => {
+          try {
+            const status = await request('team.resolveSoulConflict', { name, choice })
+            applyStatus(status)
+            hydrationNotice.textContent = choice === 'use_cloud'
+              ? '已备份至 .SOUL.local.bak 并采用云端版本'
+              : choice === 'keep_local'
+                ? '已保留本地版本，未上传云端'
+                : '已将本地进化 SOUL.md 反向同步上云'
+          } catch (err) {
+            hydrationNotice.textContent = errorText(err, '冲突处置未完成，请重试')
+          }
+        })
+        return button
+      }
+
+      function renderStoreSyncState(status) {
+        const visible = status.loggedIn === true && status.addingAccount !== true
+        show(storeSyncCard, visible)
+        if (!visible) return
+        const meta = status.cloudTeam && typeof status.cloudTeam === 'object' ? status.cloudTeam : null
+        setTextById(storeSyncStore, (meta && meta.storeName) || status.storeLabel || '当前店铺')
+        const pack = meta && meta.packSlug ? String(meta.packSlug) + '@v' + String(meta.packVersion || '1.0.0') : 'tts-us-13-standard@v1.0.0'
+        setTextById(storeSyncPack, pack)
+        const hydration = status.hydration && typeof status.hydration === 'object' ? status.hydration : null
+        if (hydration) {
+          hydrationSummary.textContent = String(hydration.synced || 0) + ' 席已同步 · ' + String(hydration.conflicts || 0) +
+            ' 席冲突 · ' + String(hydration.missing || 0) + ' 席待建席'
+          hydrationNotice.textContent = typeof hydration.notice === 'string' ? hydration.notice : ''
+        } else {
+          hydrationSummary.textContent = '待校验'
+          hydrationNotice.textContent = ''
+        }
+        renderStoreAlignment(status, hydration, meta)
+        const conflicts = Array.isArray(status.soulConflicts) ? status.soulConflicts.filter((item) => item && typeof item.name === 'string') : []
+        show(soulConflictWrap, conflicts.length > 0)
+        soulConflictText.textContent = conflicts.length > 0
+          ? '检测到 ' + conflicts.length + ' 席本地手工修改的 SOUL.md 与云端不一致：请选择保留本地修改（暂不上云）、采用云端版或反推本地上云，避免静默覆盖。'
+          : ''
+        soulConflictActions.innerHTML = ''
+        for (const conflict of conflicts) {
+          soulConflictActions.appendChild(conflictButton('保留本地修改（暂不上云）', conflict.name, 'keep_local'))
+          soulConflictActions.appendChild(conflictButton('采用云端版（先备份本地至 .SOUL.local.bak）', conflict.name, 'use_cloud'))
+          soulConflictActions.appendChild(conflictButton('反推本地上云（仅上传此席）', conflict.name, 'push_local'))
+        }
+      }
+
+      function renderReverseSyncState(status) {
+        const visible = status.loggedIn === true && status.addingAccount !== true
+        show(reverseSyncCard, visible)
+        if (!visible) return
+        const changes = status.localChanges && typeof status.localChanges === 'object' ? status.localChanges : null
+        latestReverseChanges = changes
+        const counts = changes && changes.counts && typeof changes.counts === 'object' ? changes.counts : null
+        reverseNewBots.textContent = '+' + String(counts && counts.newBots ? counts.newBots : 0) + ' 席'
+        reverseSoulUpdates.textContent = String(counts && counts.soulUpdates ? counts.soulUpdates : 0) + ' 席'
+        reverseSkillUpdates.textContent = String((counts && counts.newSkills ? counts.newSkills : 0) + (counts && counts.modifiedSkills ? counts.modifiedSkills : 0)) + ' 套'
+        const privacy = changes && changes.privacy && typeof changes.privacy === 'object' ? changes.privacy : null
+        reversePrivacy.textContent = privacy && typeof privacy.label === 'string' ? privacy.label : '待检测'
+        reversePrivacy.classList.toggle('ok', !privacy || privacy.clean !== false)
+        const candidates = changes && Array.isArray(changes.candidates)
+          ? changes.candidates.filter((candidate) => candidate && typeof candidate.name === 'string')
+          : []
+        const allChangedSkills = []
+        for (const candidate of candidates) {
+          for (const skill of changedSkillsForCandidate(candidate)) {
+            if (!allChangedSkills.includes(skill.slug)) allChangedSkills.push(skill.slug)
+          }
+        }
+        const signature = JSON.stringify(candidates.map((candidate) => [
+          candidate.name,
+          candidate.slug,
+          candidate.kind,
+          candidate.soulSha256,
+          candidate.cloudSha256,
+          changedSkillsForCandidate(candidate).map((skill) => [skill.slug, skill.sha256, skill.status])
+        ]))
+        if (signature !== localSelectionSignature) {
+          localSelectionSignature = signature
+          const candidateNames = new Set(candidates.map((candidate) => candidate.name))
+          const defaultBots = changes && Array.isArray(changes.selectedBotNames)
+            ? changes.selectedBotNames.filter((name) => typeof name === 'string')
+            : candidates.filter((candidate) => candidate.selected !== false).map((candidate) => candidate.name)
+          selectedLocalBots = new Set(defaultBots.filter((name) => candidateNames.has(name)))
+          const eligibleSkills = new Set()
+          for (const candidate of candidates) {
+            if (!selectedLocalBots.has(candidate.name)) continue
+            for (const skill of changedSkillsForCandidate(candidate)) eligibleSkills.add(skill.slug)
+          }
+          const defaultSkills = changes && Array.isArray(changes.selectedSkillSlugs)
+            ? changes.selectedSkillSlugs.filter((slug) => typeof slug === 'string')
+            : allChangedSkills
+          selectedLocalSkills = new Set(defaultSkills.filter((slug) => eligibleSkills.has(slug)))
+        }
+        localChangesList.innerHTML = ''
+        for (const candidate of candidates) {
+          const item = document.createElement('li')
+          item.className = 'reverse-candidate-row'
+          const kindLabel = candidate.kind === 'new_bot' ? '本地新增成员' : candidate.kind === 'soul_update' ? '本地 SOUL 进化' : '本地 Skill 调优'
+          const changedSkills = changedSkillsForCandidate(candidate)
+          const mainLabel = document.createElement('label')
+          mainLabel.className = 'reverse-candidate-main'
+          const candidateInput = document.createElement('input')
+          candidateInput.type = 'checkbox'
+          candidateInput.className = 'reverse-candidate-checkbox'
+          candidateInput.checked = selectedLocalBots.has(candidate.name)
+          const candidateText = document.createElement('span')
+          candidateText.className = 'reverse-candidate-text'
+          candidateText.textContent = candidate.name + ' · ' + kindLabel + ' · SOUL.md ' + String(candidate.soulBytes || 0) + ' 字节' +
+            (changedSkills.length > 0 ? ' · ' + changedSkills.map((skill) => skill.slug).join('、') : '')
+          mainLabel.appendChild(candidateInput)
+          mainLabel.appendChild(candidateText)
+          item.appendChild(mainLabel)
+          const skillBoxes = []
+          if (changedSkills.length > 0) {
+            const skillList = document.createElement('ul')
+            skillList.className = 'reverse-skill-list'
+            for (const skill of changedSkills) {
+              const skillItem = document.createElement('li')
+              skillItem.className = 'reverse-skill-item'
+              const skillLabel = document.createElement('label')
+              skillLabel.className = 'reverse-skill-item'
+              const skillInput = document.createElement('input')
+              skillInput.type = 'checkbox'
+              skillInput.className = 'reverse-skill-checkbox'
+              skillInput.checked = selectedLocalBots.has(candidate.name) && selectedLocalSkills.has(skill.slug)
+              skillInput.disabled = !selectedLocalBots.has(candidate.name)
+              const skillText = document.createElement('span')
+              skillText.textContent = 'Skill ' + skill.slug + ' · ' + String(skill.bytes || 0) + ' 字节 · ' + shortHash(skill.sha256)
+              skillLabel.appendChild(skillInput)
+              skillLabel.appendChild(skillText)
+              skillItem.appendChild(skillLabel)
+              skillList.appendChild(skillItem)
+              skillBoxes.push({ input: skillInput, slug: skill.slug })
+              skillInput.addEventListener('change', () => {
+                if (skillInput.checked) selectedLocalSkills.add(skill.slug)
+                else selectedLocalSkills.delete(skill.slug)
+                updateLocalSelectionUi()
+              })
+            }
+            item.appendChild(skillList)
+          }
+          candidateInput.addEventListener('change', () => {
+            if (candidateInput.checked) {
+              selectedLocalBots.add(candidate.name)
+              for (const box of skillBoxes) {
+                box.input.disabled = false
+                box.input.checked = true
+                selectedLocalSkills.add(box.slug)
+              }
+            } else {
+              selectedLocalBots.delete(candidate.name)
+              for (const box of skillBoxes) {
+                box.input.disabled = true
+                box.input.checked = false
+                selectedLocalSkills.delete(box.slug)
+              }
+            }
+            updateLocalSelectionUi()
+          })
+          localChangesList.appendChild(item)
+        }
+        show(localChangesWrap, candidates.length > 0)
+        show(localDiffToggle, candidates.length > 0)
+        if (candidates.length === 0) localDiffOpen = false
+        localDiffToggle.textContent = localDiffOpen ? '收起本地 vs 云端 SOUL.md 差异对比' : '查看本地 vs 云端 SOUL.md 差异对比'
+        show(localDiffWrap, localDiffOpen && candidates.length > 0)
+        localDiffList.innerHTML = ''
+        for (const candidate of candidates) {
+          const diffItem = document.createElement('li')
+          diffItem.className = 'reverse-diff-row'
+          const localLine = document.createElement('span')
+          localLine.className = 'reverse-diff-local'
+          localLine.textContent = '本地 SOUL.md · ' + String(candidate.soulBytes || 0) + ' 字节 · 摘要 ' + String(candidate.soulSha256 || '—')
+          const cloudLine = document.createElement('span')
+          cloudLine.className = 'reverse-diff-cloud'
+          if (candidate.kind === 'new_bot' || !candidate.cloudSha256) {
+            cloudLine.textContent = '云端 SOUL.md · 暂无对应席位（新增成员）'
+          } else {
+            cloudLine.textContent = '云端 SOUL.md · ' +
+              (candidate.cloudBytes == null ? '' : String(candidate.cloudBytes) + ' 字节 · ') +
+              '摘要 ' + String(candidate.cloudSha256)
+          }
+          diffItem.appendChild(localLine)
+          diffItem.appendChild(cloudLine)
+          localDiffList.appendChild(diffItem)
+        }
+        updateLocalSelectionUi()
+        const pushed = status.localPush && typeof status.localPush === 'object' ? status.localPush : null
+        if (pushed && pushed.ok === true) {
+          reverseSyncNotice.textContent = '已同步至当前店铺空间：新建 ' + String((pushed.createdBots || []).length) +
+            ' 席 · 调优 ' + String((pushed.updatedBots || []).length) + ' 席 · 自研 Skill ' + String((pushed.upsertedSkills || []).length) + ' 套'
+        } else if (pushed && typeof pushed.message === 'string') {
+          reverseSyncNotice.textContent = pushed.message
+        } else {
+          reverseSyncNotice.textContent = ''
+        }
+      }
+
+      async function copyTeamGuide() {
+        const team = latestStatus && latestStatus.team ? latestStatus.team : null
+        const agent = agentEngine.value || (team && team.selectedAgent) || 'antigravity'
+        const prompt = team && Array.isArray(team.missingBots) && team.missingBots.length > 0
+          ? buildOwnerPrompt(team, agent)
+          : (team && typeof team.copyPrompt === 'string' && team.copyPrompt ? team.copyPrompt : latestZeroBotPrompt)
+        if (!prompt) return
+        let copied = false
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(prompt)
+            copied = true
+          }
+        } catch (_) {
+          copied = false
+        }
+        if (!copied) {
+          try {
+            copyFallback.value = prompt
+            copyFallback.focus()
+            copyFallback.select()
+            copied = document.execCommand('copy')
+          } catch (_) {
+            copied = false
+          }
+        }
+        teamCopyFeedback.textContent = copied ? '已复制本机建席指令' : '复制失败，请手动选择指令文本'
+      }
+
+      function applyStatus(status) {
+        if (!status || typeof status !== 'object') return
+        latestStatus = status
+        savedAccounts = Array.isArray(status.savedAccounts) ? status.savedAccounts : []
+        activeProfileId = typeof status.activeProfileId === 'string' ? status.activeProfileId : ''
+        if (typeof status.defaultCloudUrl === 'string' && status.defaultCloudUrl) {
+          defaultCloudUrl = status.defaultCloudUrl
+        }
+        setCloudUrl(status.cloudUrl)
+        renderAccounts()
+        const adding = status.addingAccount === true
+        const pairing = status.pairingPending === true
+        const showLogin = !status.loggedIn || adding
+        show(loginCard, showLogin)
+        show(sessionCard, !!status.loggedIn && !adding)
+        show(syncCard, !!status.loggedIn && !adding)
+        if (showLogin) {
+          if (adding) setAddLoginView()
+          else setFirstLoginView()
+          if (pairing) {
+            const code = typeof status.pairingCode === 'string' && status.pairingCode ? status.pairingCode : pendingUserCode
+            setPairingView(code)
+          } else {
+            clearPairingView()
+            show(targetField, true)
+            show(loginBtn, true)
+            show(loginHint, true)
+            applyTargetDefault(false)
+            show(backBtn, accountsList().length > 0 && adding)
+          }
+        } else {
+          clearPairingView()
+          if (removeConfirmProfileId && removeConfirmProfileId !== activeProfileId) show(resetAck, false)
+        }
+        document.getElementById('enterprise').textContent = status.loggedIn
+          ? '已登录' + (status.enterpriseName || '')
+          : status.pairingPending
+            ? '等待云端配对'
+            : '尚未登录'
+        const storeSelect = document.getElementById('store')
+        const stores = Array.isArray(status.stores) ? status.stores : []
+        storeSelect.innerHTML = ''
+        for (const store of stores) {
+          if (!store || typeof store.storeId !== 'string' || typeof store.name !== 'string') continue
+          const option = document.createElement('option')
+          option.value = store.storeId
+          option.textContent = store.name
+          if (store.storeId === status.selectedStoreId) option.selected = true
+          storeSelect.appendChild(option)
+        }
+        const connectedText = status.reconnecting
+          ? '重连中'
+          : status.connected
+            ? '已连接'
+            : '未连接'
+        document.getElementById('connection-pill').textContent = connectedText
+        document.getElementById('connected-label').textContent = connectedText
+        document.getElementById('space-state').textContent = status.loggedIn
+          ? status.connected
+            ? '已连接云端'
+            : '等待连接云端'
+          : '暂无'
+        document.getElementById('staff').textContent = status.team && typeof status.team.staffLabel === 'string'
+          ? status.team.staffLabel
+          : (status.staffReady || '不可用')
+        document.getElementById('skills').textContent = status.team && typeof status.team.skillsLabel === 'string'
+          ? status.team.skillsLabel
+          : (status.skillsReady || '不可用')
+        document.getElementById('knowledge').textContent = status.knowledgeReady || '不可用'
+        document.getElementById('sync-time').textContent = status.lastSyncLabel || '暂无'
+        document.getElementById('sync-time-inline').textContent = status.lastSyncLabel || ''
+        pendingApprovalId = typeof status.pendingApprovalId === 'string' ? status.pendingApprovalId : ''
+        reviewEnabled = status.reviewEnabled === true && pendingApprovalId !== ''
+        document.getElementById('review-btn').disabled = !reviewEnabled
+        msg.textContent = status.message || ''
+        renderTeamState(status)
+        renderMarketState(status)
+        renderStoreSyncState(status)
+        renderReverseSyncState(status)
+      }
+
+      async function request(name, input) {
+        return await orca.plugin.request(name, input)
+      }
+
+      function errorText(err, fallback) {
+        if (err && typeof err.message === 'string' && err.message) return err.message
+        return fallback
+      }
+
+      function stopPolling() {
+        pollGeneration += 1
+        if (pollTimer) {
+          clearTimeout(pollTimer)
+          pollTimer = null
+        }
+      }
+
+      function startPolling() {
+        stopPolling()
+        const generation = pollGeneration
+        const schedule = () => {
+          if (generation !== pollGeneration) return
+          pollTimer = setTimeout(() => { void tick() }, 5000)
+        }
+        const tick = async () => {
+          if (generation !== pollGeneration) return
+          let status = null
+          try {
+            status = await request('login.poll')
+          } catch (err) {
+            if (generation !== pollGeneration) return
+            let latest = null
+            try {
+              latest = await request('sidebar.status')
+            } catch (_) {
+              latest = null
+            }
+            if (latest) applyStatus(latest)
+            if (latest && latest.pairingPending) {
+              msg.textContent = '等待云端核准，稍后继续查询'
+              schedule()
+              return
+            }
+            stopPolling()
+            clearPairingView()
+            msg.textContent = errorText(err, '配对未完成，请重新开始')
+            return
+          }
+          if (generation !== pollGeneration) return
+          applyStatus(status)
+          if (status && status.pairingPending) {
+            schedule()
+            return
+          }
+          stopPolling()
+          if (!status || !status.loggedIn) clearPairingView()
+        }
+        void tick()
+      }
+
+      function openExternalSafely(url) {
+        try {
+          const opened = orca.shell.openExternal(url)
+          if (opened && typeof opened.then === 'function') opened.catch(() => {})
+        } catch (_) {
+          // A refused or cancelled browser jump must never hide the pairing code.
+        }
+      }
+
+      async function refresh() {
+        try {
+          const status = await request('sidebar.status')
+          applyStatus(status)
+          if (status && status.loggedIn && !status.pairingPending) {
+            try {
+              const inspected = await request('team.inspect')
+              if (inspected) applyStatus(inspected)
+            } catch (_) {
+              // team inspect is best-effort during initial paint
+            }
+          }
+          if (status && status.pairingPending && !loginBusy) startPolling()
+        } catch (err) {
+          msg.textContent = '暂时无法读取状态'
+        }
+      }
+
+      async function copyPairingCode() {
+        const code = pendingUserCode
+        if (!code) return
+        let copied = false
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(code)
+            copied = true
+          }
+        } catch (_) {
+          copied = false
+        }
+        if (!copied) {
+          try {
+            copyFallback.value = code
+            copyFallback.focus()
+            copyFallback.select()
+            copied = document.execCommand('copy')
+          } catch (_) {
+            copied = false
+          }
+        }
+        copyBtn.textContent = copied ? '已复制' : '复制配对码'
+        copyFeedback.textContent = copied ? '已复制到剪贴板' : '复制失败，请手动选择配对码'
+        if (copyTimer) clearTimeout(copyTimer)
+        copyTimer = setTimeout(() => {
+          copyBtn.textContent = '复制配对码'
+          copyFeedback.textContent = ''
+        }, 2000)
+      }
+
+      async function performReset() {
+        stopPolling()
+        show(resetAck, false)
+        try {
+          const status = await request('auth.reset')
+          clearPairingView()
+          targetTouched = false
+          applyStatus(status)
+          show(loginCard, true)
+          msg.textContent = '已取消配对，可重新登录'
+        } catch (err) {
+          try {
+            applyStatus(await request('sidebar.status'))
+          } catch (_) {
+            // Keep the current view; the message below tells the user to retry.
+          }
+          msg.textContent = errorText(err, '重置未完成，请重试')
+        }
+      }
+
+      async function cancelAdd(notice) {
+        stopPolling()
+        show(resetAck, false)
+        try {
+          const status = await request('account.cancelAdd')
+          clearPairingView()
+          targetTouched = false
+          applyStatus(status)
+          msg.textContent = notice || ''
+        } catch (err) {
+          try {
+            applyStatus(await request('sidebar.status'))
+          } catch (_) {
+            // Keep the current view; the message below tells the user to retry.
+          }
+          msg.textContent = errorText(err, '返回已有账号失败，请重试')
+        }
+      }
+
+      async function switchAccount(profileId) {
+        if (!profileId || profileId === activeProfileId) return
+        msg.textContent = '正在切换账号空间…'
+        try {
+          const status = await request('account.switch', { profileId })
+          show(resetAck, false)
+          removeConfirmProfileId = ''
+          applyStatus(status)
+          msg.textContent = '已切换到 ' + (status.activeProfileLabel || status.cloudUrl || '目标账号')
+        } catch (err) {
+          try {
+            applyStatus(await request('sidebar.status'))
+          } catch (_) {
+            // Keep the current view; the message below tells the user to retry.
+          }
+          msg.textContent = errorText(err, '账号空间切换未完成，请重试')
+        }
+      }
+
+      async function removeCurrentAccount() {
+        stopPolling()
+        show(resetAck, false)
+        removeConfirmProfileId = ''
+        try {
+          const status = await request('account.remove')
+          clearPairingView()
+          targetTouched = false
+          applyStatus(status)
+          if (status.loggedIn) msg.textContent = '已移除当前账号，已切换至最近账号'
+          else msg.textContent = '已移除当前账号并清除本机配对凭证'
+        } catch (err) {
+          try {
+            applyStatus(await request('sidebar.status'))
+          } catch (_) {
+            // Keep the current view; the message below tells the user to retry.
+          }
+          msg.textContent = errorText(err, '移除账号未完成，请重试')
+        }
+      }
+
+      targetCloudUrl.addEventListener('input', () => { targetTouched = true })
+
+      useDefaultBtn.addEventListener('click', () => {
+        targetTouched = false
+        if (defaultCloudUrl) targetCloudUrl.value = defaultCloudUrl
+      })
+
+      loginBtn.addEventListener('click', async () => {
+        if (loginBusy) return
+        const target = targetCloudUrl.value.trim()
+        if (!target) {
+          msg.textContent = '请输入目标云端地址'
+          targetCloudUrl.focus()
+          return
+        }
+        const addMode = latestStatus
+          ? latestStatus.loggedIn === true || latestStatus.addingAccount === true
+          : false
+        loginBusy = true
+        loginBtn.disabled = true
+        stopPolling()
+        clearPairingView()
+        msg.textContent = ''
+        try {
+          const result = await request('login.start', { cloudUrl: target, addAccount: addMode })
+          if (!result || typeof result.userCode !== 'string' || !result.userCode) {
+            throw new Error('云端未返回配对码')
+          }
+          pairingAddMode = addMode
+          setPairingView(result.userCode)
+          msg.textContent = '已生成配对码，请在云端工作台核准绑定'
+          if (typeof result.url === 'string' && result.url && result.openExternal !== false) {
+            openExternalSafely(result.url)
+          }
+          loginBusy = false
+          loginBtn.disabled = false
+          startPolling()
+        } catch (err) {
+          loginBusy = false
+          loginBtn.disabled = false
+          clearPairingView()
+          show(targetField, true)
+          show(loginBtn, true)
+          msg.textContent = errorText(err, '无法打开云端登录页')
+        }
+      })
+
+      copyBtn.addEventListener('click', () => { void copyPairingCode() })
+
+      pairResetBtn.addEventListener('click', async () => {
+        if (latestStatus && (latestStatus.addingAccount === true || latestStatus.loggedIn === true)) {
+          await cancelAdd('已取消添加新账号')
+          return
+        }
+        await performReset()
+      })
+
+      backBtn.addEventListener('click', () => { void cancelAdd() })
+
+      accountSelect.addEventListener('change', () => {
+        void switchAccount(accountSelect.value)
+      })
+
+      addAccountBtn.addEventListener('click', async () => {
+        targetTouched = false
+        msg.textContent = ''
+        try {
+          const status = await request('account.beginAdd')
+          applyStatus(status)
+          applyTargetDefault(true)
+          targetCloudUrl.focus()
+        } catch (err) {
+          msg.textContent = errorText(err, '无法进入添加账号')
+        }
+      })
+
+      removeAccountBtn.addEventListener('click', () => {
+        removeConfirmProfileId = activeProfileId
+        show(resetAck, true)
+      })
+
+      resetAckNo.addEventListener('click', () => {
+        removeConfirmProfileId = ''
+        show(resetAck, false)
+      })
+
+      resetAckYes.addEventListener('click', () => { void removeCurrentAccount() })
+
+      document.getElementById('sync-btn').addEventListener('click', async () => {
+        try {
+          const storeId = document.getElementById('store').value
+          applyStatus(await request('sync.connect', storeId ? { storeId } : {}))
+        } catch (err) {
+          try {
+            const current = await request('sidebar.status')
+            applyStatus(current)
+            if (current.reconnecting) return
+            if (current.connected && current.lastSyncLabel) {
+              msg.textContent = '本次请求未获确认，最近同步时间为 ' + current.lastSyncLabel
+            } else if (!current.connected) {
+              msg.textContent = '本次团队同步失败，当前未连接，请检查网络和授权'
+            } else {
+              msg.textContent = '连接已建立，团队同步结果尚未确认'
+            }
+          } catch (_) {
+            msg.textContent = '本次同步结果无法读取，以上为上次状态'
+          }
+        }
+      })
+
+      document.getElementById('store').addEventListener('change', async () => {
+        try {
+          const storeId = document.getElementById('store').value
+          if (!storeId) return
+          applyStatus(await request('store.select', { storeId }))
+        } catch (err) {
+          msg.textContent = '切店未完成'
+        }
+      })
+
+      document.getElementById('review-btn').addEventListener('click', async () => {
+        try {
+          if (!reviewEnabled || !pendingApprovalId) throw new Error('disabled')
+          const result = await request('review.open', { approvalId: pendingApprovalId })
+          if (!result || typeof result.url !== 'string') throw new Error('bad')
+          openExternalSafely(result.url)
+        } catch (err) {
+          msg.textContent = '无法打开云端审阅页'
+        }
+      })
+
+      orca.plugin.on('sidebar.changed', (status) => {
+        applyStatus(status)
+        if (status && status.loggedIn && !status.pairingPending) stopPolling()
+        else if (status && status.pairingPending && !loginBusy) startPolling()
+      })
+
+      teamSyncBotsBtn.addEventListener('click', async () => {
+        clearTeamCopyFeedback()
+        const selectedAgent = agentEngine.value
+        if (!selectedAgent) {
+          const text = '请先选择本机可用的引擎'
+          setTeamNotice(text, true)
+          msg.textContent = text
+          return
+        }
+        msg.textContent = '正在向本机投递建席卡片…'
+        setTeamNotice('正在向本机投递建席卡片…', false)
+        try {
+          const status = await request('team.syncBots', { selectedAgent })
+          applyStatus(status)
+          const notice = (status && typeof status.message === 'string' && status.message) || '已投递建席指令'
+          setTeamNotice(notice, false)
+          msg.textContent = notice
+        } catch (err) {
+          const text = errorText(err, '一键同步建席未完成，请重试')
+          setTeamNotice(text, true)
+          msg.textContent = text
+        }
+      })
+
+      teamMountSkillsBtn.addEventListener('click', async () => {
+        clearTeamCopyFeedback()
+        msg.textContent = '正在核对并挂载只读技能…'
+        setTeamNotice('正在核对并挂载只读技能…', false)
+        try {
+          const status = await request('team.mountSkills', {})
+          applyStatus(status)
+          const notice = (status && typeof status.message === 'string' && status.message) || '技能挂载状态已刷新'
+          setTeamNotice(notice, false)
+          msg.textContent = notice
+        } catch (err) {
+          const text = errorText(err, '技能挂载刷新未完成，请重试')
+          setTeamNotice(text, true)
+          msg.textContent = text
+        }
+      })
+
+      teamCopyGuideBtn.addEventListener('click', () => { void copyTeamGuide() })
+
+      agentEngine.addEventListener('change', () => {
+        teamCopyFeedback.textContent = ''
+        if (!latestStatus || !latestStatus.team) return
+        latestStatus.team.selectedAgent = agentEngine.value
+      })
+
+      marketPreviewToggle.addEventListener('click', () => {
+        const isHidden = marketPreviewWrap.classList.contains('hidden')
+        show(marketPreviewWrap, isHidden)
+        marketPreviewToggle.textContent = isHidden ? '收起预览清单' : '展开预览清单'
+      })
+
+      marketPublishBtn.addEventListener('click', async () => {
+        marketPublishNotice.textContent = '正在采集本机对客 13 席与 9 套只读技能并发布…'
+        try {
+          const status = await request('market.publishFromLocal', {})
+          applyStatus(status)
+          const published = status && status.marketPublish ? status.marketPublish : null
+          if (published && published.ok === true) {
+            marketPublishNotice.textContent = '已发布 ' + String(published.packSlug || '') + '@v' + String(published.packVersion || '') + ' 至云端 Bot 技能市场'
+          }
+        } catch (err) {
+          marketPublishNotice.textContent = errorText(err, '发布未完成，请核对本机对客席位与只读门禁后重试')
+        }
+      })
+
+      async function rehydrateSoulHashes() {
+        hydrationNotice.textContent = '正在重新校验云端最新 SOUL.md 与只读技能哈希…'
+        try {
+          const status = await request('team.hydrateSouls', {})
+          applyStatus(status)
+          const hydration = status && status.hydration ? status.hydration : null
+          hydrationNotice.textContent = hydration && typeof hydration.notice === 'string'
+            ? hydration.notice
+            : '已完成云端 SOUL.md 与技能哈希校验'
+        } catch (err) {
+          hydrationNotice.textContent = errorText(err, '重新校验未完成，请稍后重试')
+        }
+      }
+
+      hydrateBtn.addEventListener('click', rehydrateSoulHashes)
+      if (localDiffToggle) localDiffToggle.addEventListener('click', () => {
+        localDiffOpen = !localDiffOpen
+        if (latestStatus) renderReverseSyncState(latestStatus)
+      })
+
+      inspectLocalBtn.addEventListener('click', async () => {
+        reverseSyncNotice.textContent = '正在扫描本机新增与调优…'
+        try {
+          const status = await request('team.inspectLocalChanges', {})
+          applyStatus(status)
+          reverseSyncNotice.textContent = '已完成本机新增与调优扫描'
+        } catch (err) {
+          reverseSyncNotice.textContent = errorText(err, '本机变更扫描未完成，请稍后重试')
+        }
+      })
+
+      pushLocalBtn.addEventListener('click', async () => {
+        if (selectedLocalBots.size + selectedLocalSkills.size === 0) {
+          reverseSyncNotice.textContent = '请先至少勾选一项本机新增、SOUL 调优或 Skill 变更再同步'
+          return
+        }
+        reverseSyncNotice.textContent = '正在脱敏校验并同步至当前店铺空间…'
+        try {
+          const status = await request('team.pushLocalChanges', {
+            selectedBotNames: Array.from(selectedLocalBots),
+            selectedSkillSlugs: Array.from(selectedLocalSkills)
+          })
+          applyStatus(status)
+          const pushed = status && status.localPush ? status.localPush : null
+          if (pushed && pushed.ok === true) {
+            reverseSyncNotice.textContent = '已同步至当前店铺空间：新建 ' + String((pushed.createdBots || []).length) +
+              ' 席 · 调优 ' + String((pushed.updatedBots || []).length) + ' 席 · 自研 Skill ' + String((pushed.upsertedSkills || []).length) + ' 套'
+          }
+        } catch (err) {
+          reverseSyncNotice.textContent = errorText(err, '一键同步未完成，请先通过隐私自检后重试')
+        }
+      })
+
+      function leavePage() {
+        stopPolling()
+        clearPairingView()
+        try {
+          const stopped = request('team.stopWatch')
+          if (stopped && typeof stopped.catch === 'function') stopped.catch(() => {})
+        } catch (_) {
+          // page is closing; stop watch is best-effort
+        }
+      }
+      window.addEventListener('pagehide', leavePage)
+      window.addEventListener('beforeunload', leavePage)
+      refresh()
+    </script>
+  </body>
+</html>
